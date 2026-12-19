@@ -70,6 +70,7 @@ export function canLink(p, ids) {
 
 /** Maksymalna długość klipu wynikająca ze źródła (Infinity dla obrazów/szablonów). */
 export function maxSourceDur(p, clip) {
+  if (clip?.type === 'compound') { const k = p.compounds?.[clip.compoundId]; return k ? (k.duration - (clip.in || 0)) / (clip.speed || 1) : Infinity; }
   const m = mediaOf(p, clip);
   if (!m || m.kind === 'image' || !isFinite(m.duration) || !m.duration) return Infinity;
   return hasSpeedRamp(clip) ? localTimeForSource(clip, m.duration) : (m.duration - clip.in) / (clip.speed || 1);

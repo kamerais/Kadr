@@ -6,6 +6,7 @@ import { exportVideo, codecSupport, pickAudioCodec } from './exporter.js';
 import { mixer } from '../audio/mixer.js';
 import { ensureExportCss } from './style.js';
 import { buildChapters, isChapter } from './chapters.js';
+import { LOUDNESS_TARGETS, TRUE_PEAK_CEILING, loudnessTargetForPreset, fmtLufs } from '../audio/loudness.js';
 import { FIT_MODES, aspectDiffers, defaultFit, analyzeReframe, sampleThumbs, createFitter, drawSafeZones, subtitleOverlay, hasFaceDetector } from './reframe.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -66,6 +67,7 @@ export function openExportDialog(opts = {}) {
     fitChoice: null, offset: 0, safe: true,   // dopasowanie kadru (null = domyślne dla proporcji)
     batch: false, picked: new Set(),          // eksport kilku platform naraz
     chapters: null,                           // rozdziały YouTube ze znaczników (null = automatycznie wg presetu)
+    loud: localStorage.getItem('kadr.export.loudness') || 'platform', // normalizacja głośności (LOUDNESS_TARGETS)
   };
   const sel = selectionRange();
   if (sel) { st.from = sel.from; st.to = sel.to; }
@@ -104,6 +106,7 @@ export function openExportDialog(opts = {}) {
         <div class="kx-field"><span>Bitrate <em class="kx-rec"></em></span>
           <div class="kx-inline kx-bitrate"><input type="range" min="1" max="120" step="0.5" data-k="br"><input type="number" class="kx-input kx-num" min="1" max="200" step="0.5" data-k="brn"><span class="kx-unit">Mb/s</span></div>
         </div>
+        <label class="kx-field"><span>Głośność <em class="kx-loud-note"></em></span><select class="kx-input" data-k="loud"></select></label>
         <div class="kx-field"><span>Zakres</span>
           <div class="kx-seg" data-k="range">
             <button type="button" data-v="all">Całość</button><button type="button" data-v="part">Od – do</button>
@@ -438,7 +441,24 @@ export function openExportDialog(opts = {}) {
   const prog = $('.kx-progress'), fill = $('.kx-fill'), pct = $('.kx-pct'), phase = $('.kx-phase'), eta = $('.kx-eta'), msg = $('.kx-msg');
   const goBtn = $('[data-act="go"]'), closeBtn = $('[data-act="close"]');
 
-  const phaseText = p => p.phase === 'analyze' ? `Analiza kadru… ${Math.floor((p.sub || 0) * 100)}%` : p.phase === 'audio' ? 'Miksowanie dźwięku…' : p.phase === 'video' ? `Klatka ${p.frame} / ${p.total}${p.fps ? ` · ${p.fps.toFixed(1).replace('.', ',')} kl/s` : ''}${p.hardware ? ' · GPU' : ''}` : p.phase === 'finalize' ? 'Zapisywanie pliku…' : p.phase === 'done' ? 'Gotowe' : 'Przygotowanie…';
+  const phaseText = p => p.phase === 'analyze' ? `Analiza kadru… ${Math.floor((p.sub || 0) * 100)}%` : p.phase === 'audio' ? (p.loudness ? 'Normalizacja głośności…' : 'Miksowanie dźwięku…') : p.phase === 'video' ? `Klatka ${p.frame} / ${p.total}${p.fps ? ` · ${p.fps.toFixed(1).replace('.', ',')} kl/s` : ''}${p.hardware ? ' · GPU' : ''}` : p.phase === 'finalize' ? 'Zapisywanie pliku…' : p.phase === 'done' ? 'Gotowe' : 'Przygotowanie…';
+
+  // ── Normalizacja głośności
+  const loudSel = q('loud');
+  for (const t of LOUDNESS_TARGETS) { const o = h('option', '', esc(t.label)); o.value = t.id; loudSel.append(o); }
+  loudSel.value = LOUDNESS_TARGETS.some(t => t.id === st.loud) ? st.loud : 'platform';
+  loudSel.addEventListener('change', () => { st.loud = loudSel.value; localStorage.setItem('kadr.export.loudness', st.loud); syncLoud(); });
+  function loudnessFor(preset) {
+    if (st.loud === 'off') return null;
+    const t = st.loud === 'platform' ? loudnessTargetForPreset(preset) : LOUDNESS_TARGETS.find(x => x.id === st.loud)?.lufs;
+    return Number.isFinite(t) ? { target: t, truePeak: TRUE_PEAK_CEILING } : null;
+  }
+  function syncLoud() {
+    const l = loudnessFor(getPreset(st.presetId));
+    $('.kx-loud-note').textContent = l ? `${String(l.target).replace('-', '−')} LUFS, szczyty do ${String(TRUE_PEAK_CEILING).replace('-', '−')} dBTP` : 'bez zmian';
+  }
+  syncLoud();
+  dlg.addEventListener('click', e => { if (e.target.closest('.kx-preset')) setTimeout(syncLoud); });
 
   async function startExport() {
     if (st.exporting) return;
@@ -460,7 +480,7 @@ export function openExportDialog(opts = {}) {
     try {
       const blob = await exportVideo({
         width: st.width, height: st.height, fps: st.fps, codec: st.codec, bitrate: st.bitrate, from, to,
-        fit: fitFor(st.width, st.height), offsetX: st.offset,
+        fit: fitFor(st.width, st.height), offsetX: st.offset, loudness: loudnessFor(getPreset(st.presetId)),
         signal: ctrl.signal, renderFrame: opts.renderFrame,
         onProgress: p => {
           fill.style.width = `${(p.progress * 100).toFixed(1)}%`;
@@ -481,7 +501,9 @@ export function openExportDialog(opts = {}) {
       phase.textContent = `Gotowe – ${fmtSize(blob.size)} w ${fmtDur(info.seconds)}`;
       eta.textContent = '';
       const chapMsg = await deliverChapters(safeName(st.name));
-      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'}${chapMsg} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button>`);
+      const ld = info.loudness, lufs = v => fmtLufs(v);
+      const loudTxt = ld && !ld.silent ? ` Głośność ${lufs(ld.before.integrated)} → ${lufs(ld.after.integrated)} LUFS${ld.limited ? `, limiter do ${ld.maxReductionDb.toFixed(1).replace('.', ',')} dB` : ''}${ld.capped ? ' (wzmocnienie ograniczone do +24 dB – materiał bardzo cichy)' : ''}.` : '';
+      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'}${loudTxt}${chapMsg} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button>`);
       msg.querySelector('[data-act="again"]')?.addEventListener('click', () => download(lastBlob, lastName));
       dlg.dispatchEvent(new CustomEvent('kadr:exported', { detail: { blob }, bubbles: true }));
     } catch (e) {
@@ -529,7 +551,7 @@ export function openExportDialog(opts = {}) {
       try {
         const blob = await exportVideo({
           width: p.width, height: p.height, fps: st.fps, codec, bitrate: recommendedBitrate(p.width, p.height, st.fps, codec), from, to,
-          fit: fitFor(p.width, p.height), offsetX: st.offset, signal: ctrl.signal, renderFrame: opts.renderFrame,
+          fit: fitFor(p.width, p.height), offsetX: st.offset, loudness: loudnessFor(p), signal: ctrl.signal, renderFrame: opts.renderFrame,
           onProgress: x => {
             bar.style.width = `${(x.progress * 100).toFixed(1)}%`;
             stEl.textContent = x.phase === 'analyze' ? `kadr ${Math.floor((x.sub || 0) * 100)}%` : `${Math.floor(x.progress * 100)}%`;

@@ -46,7 +46,7 @@ bus.on('project:changed', () => refresh());
 bus.on('playhead:changed', () => markCurrent());
 
 function renderList() {
-  const ms = store.project.markers || [];
+  const ms = (store.project.markers || []).filter(m => m.kind !== 'beat'); // znaczniki rytmu pomijamy (bywa ich kilkaset)
   countEl.textContent = ms.length ? `${ms.length} ${ms.length === 1 ? 'znacznik' : ms.length % 10 >= 2 && ms.length % 10 <= 4 && !(ms.length % 100 >= 12 && ms.length % 100 <= 14) ? 'znaczniki' : 'znaczników'}` : '';
   if (!ms.length) {
     listEl.replaceChildren(h('div.mk-empty',
@@ -83,7 +83,7 @@ function renderList() {
 
 function markCurrent() {
   if (!listEl?.isConnected) return;
-  const ms = store.project.markers || [];
+  const ms = (store.project.markers || []).filter(m => m.kind !== 'beat');
   let cur = null; for (const m of ms) if (m.t <= store.playhead + 1e-6) cur = m.id;
   listEl.querySelectorAll('.mk-row').forEach(r => r.classList.toggle('cur', r.dataset.id === cur));
 }

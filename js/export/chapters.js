@@ -13,7 +13,7 @@ export const MARKER_COLORS = [
   { id: 'pink', label: 'Różowy', hex: '#ff8fc7' },
 ];
 export const markerHex = m => (MARKER_COLORS.find(c => c.id === m?.color) || MARKER_COLORS[0]).hex;
-export const isChapter = m => m?.chapter !== false;
+export const isChapter = m => m?.chapter !== false && m?.kind !== 'beat'; // znaczniki rytmu (kind:'beat') nigdy nie są rozdziałami
 
 export const MIN_CHAPTERS = 3;
 export const MIN_CHAPTER_LEN = 10;

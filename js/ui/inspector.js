@@ -39,7 +39,8 @@ export function initInspector(el) {
 function tabsFor(clip, track) {
   if (!clip) return [];
   const media = E.mediaOf(store.project, clip);
-  if (track.kind === 'audio') return ['audio'];
+  if (clip.type === 'adjust') return ['color', 'effects', 'image'];
+  if (track.kind === 'audio') return clip.type === 'compound' ? ['image'] : ['audio'];
   const t = ['image', 'color', 'effects', 'transition'];
   if (clip.type === 'media' && media?.kind === 'video' && media.hasAudio !== false && !clip.audio?.detached) t.push('audio');
   if (clip.type === 'template') t.push('template');
@@ -188,6 +189,11 @@ function renderImageTab(pane, clip, track) {
   const time = h('div.insp-time');
   pane.append(sec, time, info);
   mountExternal(time, './speed.js', 'renderTimeSections', clip);
+  // usuwanie tła AI (opcjonalne, domyślnie wyłączone) – tylko obraz z pliku na ścieżce wideo
+  if (clip.type === 'media' && media && media.kind !== 'audio' && track.kind === 'video') {
+    const bgEl = h('div.insp-bg'); pane.append(bgEl);
+    mountExternal(bgEl, '../bg/panel.js', 'renderBgRemovePanel', clip);
+  }
   refreshKf();
 }
 
