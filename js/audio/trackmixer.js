@@ -7,6 +7,7 @@ import { bus } from '../core/bus.js';
 import { mixer, trackEq, trackComp, trackEqResponse, TRACK_EQ_DEFAULT, TRACK_COMP_DEFAULT } from './mixer.js';
 import { h, rafBatch } from '../ui/util.js';
 import { icon } from '../ui/icons.js';
+import { loudnessButton } from './loudnessui.js';
 import { slider, toggle, storeGesture } from '../ui/widgets.js';
 
 const MIN_DB = -60, MAX_DB = 12;
@@ -43,7 +44,7 @@ export function renderTrackMixer(el) {
   const masterSlot = h('div.tmx-master');
   const detail = h('div.tmx-detail');
   root.append(
-    h('div.tmx-head', icon('mixer', 15), h('strong', 'Mikser ścieżek'), h('span.tmx-hint', 'Kliknij nazwę kanału: EQ i kompresor')),
+    h('div.tmx-head', icon('mixer', 15), h('strong', 'Mikser ścieżek'), h('span.tmx-hint', 'Kliknij nazwę kanału: EQ i kompresor'), loudnessButton()),
     h('div.tmx-scroll', h('div.tmx-body', strips, masterSlot), detail));
   el.replaceChildren(root);
   const meters = new Map(); // trackId -> {cv, gr}

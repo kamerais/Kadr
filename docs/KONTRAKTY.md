@@ -105,6 +105,26 @@ Teksty interfejsu po polsku.
 - `archiveProject({usedOnly})` → folder `<Nazwa> (archiwum)/` z `<Nazwa>.kadr.json` i `media/`; media dostają `archivePath`. File System Access API (`showDirectoryPicker`).
 - `relinkFromFolder({onlyMissing})` – dopasowanie: `archivePath` → nazwa + rozmiar → nazwa; `openArchive()`; pasek „Brakuje N plików” w bibliotece mediów; menu „Archiwum” w pasku górnym.
 
+## Moduły 0.4 (rytm, głośność, warstwy, zagnieżdżenia, usuwanie tła, skróty)
+### Rytm muzyki – `js/audio/beats.js` (czyste funkcje), `js/audio/beatsui.js` (okno)
+- `detectBeats(AudioBuffer|Float32Array[], sr, {from,to}) → {bpm, confidence, beats:[{t (s źródła), strength, bar 0–3}]}`; `pickBeats`, `rescaleBeats(res, 2|0.5)`.
+- Wynik to tylko PROPOZYCJE: okno pokazuje je na przebiegu, pozwala odsłuchać z metronomem, zmienić gęstość/próg/przesunięcie i dopiero po zatwierdzeniu dodaje znaczniki. Nic nie jest cięte automatycznie.
+- Znacznik rytmu: `{id, t, label, note, kind:'beat', bar, strength}` w `project.markers` (przyciąganie jak zwykłe znaczniki; oś rysuje je jako krótkie kreski). `removeBeatMarkers(from,to)`.
+### Głośność – `js/audio/loudness.js`, `js/audio/loudnessui.js`
+- `measureLoudness` (ITU-R BS.1770-4: filtr K, bramkowanie −70/−10, true peak 4×, LRA), `normalizeLoudness(buf, sr, {target, truePeak})` (wzmocnienie + limiter true-peak z wyprzedzeniem, maks. +24 dB).
+- `exportVideo({..., loudness:{target, truePeak}})`; `blob.exportInfo.loudness`. Okno eksportu: pole „Głośność” (`localStorage['kadr.export.loudness']`: platform|-14|-16|-23|off; „wg platformy” = −14 LUFS, preset może mieć `loudness`). Strona Audio: przycisk „LUFS”.
+### Warstwy korekcyjne i zagnieżdżenia – `js/core/compound.js`, `js/ui/nest.js`
+- Klip `type:'adjust'` na ścieżce wideo: kompozytor stosuje jego kolor i efekty do już złożonego obrazu pod nim (`Compositor.applyAdjustment`), krycie = siła.
+- `project.compounds[id] = {id, name, duration, tracks}`; klip `type:'compound', compoundId` pokazuje [in, in+duration·speed) swojej osi. Obraz: `gather` rekurencyjnie (maks. 4 poziomy) → `src.nested` → `Compositor.renderLayers` do bufora. Dźwięk: `flattenCompoundAudio` (wirtualne klipy `${outer}~${inner}` na szynie ścieżki zewnętrznej).
+- `nestSelection(ids)`, `unnestClip(id)`, `addAdjustmentLayer(t, dur)`. Kompozytor składa teraz do bufora roboczego (`renderLayers(layers, target, W, H)`), a na końcu kopiuje na ekran.
+- Menu osi czasu: `menuExtras.clip/empty` w `js/ui/timeline.js` (rejestracja w `js/ui/tools.js`).
+### Usuwanie tła (OPCJONALNE, domyślnie wyłączone) – `js/bg/*`
+- `clip.bgRemove = {enabled, model:'portrait'|'general', mode:'transparent'|'blur'|'color', color, threshold, softness, grow}`.
+- Lokalnie i za darmo: transformers.js (`vendor/transformers`) w Web Workerze `js/bg/bg.worker.js`, WebGPU (zapasowo wasm); modele z huggingface.co w cache przeglądarki: `Xenova/modnet` (szybki, ludzie) albo `onnx-community/BiRefNet_lite-ONNX` (dokładny). Bez API i tokenów.
+- `matteFor(clip, frame, srcT, mode)` → `src.matte` → `Compositor.applyMatte` (próg, miękkość, rozszerzenie krawędzi, tło przezroczyste/rozmyte/kolor). Podgląd przy odtwarzaniu nie czeka (najbliższa gotowa maska), eksport liczy maskę dla każdej klatki. Tryb testowy: `?bgMock=1`.
+### Skróty – `js/ui/shortcuts.js`
+- `ACTIONS` (id, grupa, opis, run), układy `PRESETS` kadr | premiere | davinci, własne zmiany w `localStorage['kadr.keymap.v1'] = {preset, overrides:{actionId:[combo]}}`. Zapis skrótu: `Ctrl+Alt+Shift+Klawisz`, litery/cyfry z `e.code` (niezależne od układu klawiatury). `openKeymapEditor()` (przycisk ⓘ na pasku, Ctrl+Alt+K).
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.

@@ -11,7 +11,7 @@ import { transport, ready as transportReady } from './transportctl.js';
 import { initTimeline, timeline } from './timeline.js';
 import { initInspector } from './inspector.js';
 import { renderMediaPanel, importAndReport, openImport } from './mediapanel.js';
-import { initShortcuts, SHORTCUTS } from './shortcuts.js';
+import { initShortcuts, openKeymapEditor } from './shortcuts.js';
 import { openNewProjectDialog, openProjectSettings, saveProject, openProject, initPersistence, ensureProjectFields } from './project.js';
 import { PAGES, pageById, buildPageBar } from './pages.js';
 import { initHome, openHome } from './home.js';
@@ -52,6 +52,7 @@ export async function initUI({ caps = {} } = {}) {
   initTimeline(document.getElementById('timeline'));
   buildStatusbar(document.getElementById('statusbar'));
   initShortcuts();
+  tryImport('./tools.js').then(m => m?.initTools?.()); // menu: rytm, zagnieżdżenia, warstwy korekcyjne
   initFileDrop();
   initSnapshot();
   initHome();
@@ -152,7 +153,7 @@ function buildTopbar(el, caps) {
       button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' }),
       button('Archiwum', e => { const r = e.currentTarget.getBoundingClientRect(); import('../tools/archive.js').then(m => contextMenu(r.left, r.bottom + 4, m.archiveMenuItems())); }, { variant: 'ghost', icon: 'folder', title: 'Zbierz wszystkie pliki projektu do jednego folderu / podłącz przeniesione pliki' })),
     h('div.tb-divider'),
-    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
+    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' })),
     h('div.tb-divider'),
     h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
     exportB);
@@ -169,9 +170,7 @@ async function openExport() {
   if (typeof m?.openExportDialog === 'function') { try { await m.openExportDialog(); } catch (e) { console.error(e); toast('Błąd eksportu: ' + e.message, { kind: 'error' }); } }
   else toast('Moduł eksportu jest jeszcze w budowie', { kind: 'warn' });
 }
-function showShortcuts() {
-  modal({ title: 'Skróty klawiszowe', width: 480, body: h('dl.shortcuts', SHORTCUTS.flatMap(([k, d]) => [h('dt', k.split(' / ').map((x, i) => [i ? ' / ' : '', h('kbd', x)])), h('dd', d)])), actions: [{ label: 'Zamknij', variant: 'primary' }] });
-}
+function showShortcuts() { openKeymapEditor(); }
 
 // ---------------- lewy panel ----------------
 const LEFT_TABS = {

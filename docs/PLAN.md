@@ -25,6 +25,13 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Podgląd przejść na żywo w podglądzie programu + 4 nowe przejścia.
 - Archiwum projektu (zebranie plików do folderu) i ponowne łączenie przeniesionych plików.
 
+## Zrobione (0.4 – montaż, dźwięk, skróty)
+- Rytm muzyki: propozycje znaczników na uderzeniach (każde / co drugie / początek taktu, próg akcentów, przesunięcie, ×2/×½ tempa, odsłuch z metronomem) – dodawane dopiero po zatwierdzeniu, służą do przyciągania przy ręcznym cięciu.
+- Normalizacja głośności przy eksporcie pod platformę (−14 LUFS YouTube/TikTok/Instagram, −16 podcast, −23 EBU R128) z limiterem true-peak −1 dBTP; pomiar LUFS na stronie Audio.
+- Warstwy korekcyjne (kolor i efekty na wszystko pod spodem) i klipy zagnieżdżone (zagnieźdź / rozwiń, z obrazem i dźwiękiem).
+- Usuwanie tła bez green screena – OPCJONALNE, domyślnie wyłączone, lokalnie na GPU (MODNet albo BiRefNet lite), bez API.
+- Własne skróty klawiszowe + układy jak w Premiere Pro i DaVinci Resolve.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):
@@ -32,3 +39,4 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
   eksport JEDNEGO pliku z wieloma ścieżkami audio (po jednej na język) zamiast osobnych wersji.
   Grafiki na ekranie możliwie neutralne językowo; tekst z dokumentów → przetłumaczone napisy.
 - LUT-y (.cube), maski rysowane, śledzenie obiektu (np. rozmycie osoby).
+- Edycja zawartości zagnieżdżenia bez rozwijania (osobna oś czasu w zakładce).
