@@ -98,6 +98,9 @@ body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select:
 #left-panel { border-right: 1px solid var(--line); }
 #inspector { border-left: 1px solid var(--line); }
 .lp-tabs, .insp-tabs { display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, var(--bg-1), #14161a); flex: none; }
+/* 4+ zakładki w lewym panelu: nieaktywne pokazują tylko ikonę (nazwa w podpowiedzi) */
+.lp-tabs:has(.lp-tab:nth-child(4)) .lp-tab:not(.on) > span { display: none; }
+.lp-tabs:has(.lp-tab:nth-child(4)) .lp-tab { padding: 0 10px; }
 .lp-tab, .insp-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--text-2); font-weight: 600; font-size: 12.5px; border-radius: 6px 6px 0 0; transition: color .15s, background .15s; }
 .lp-tab:hover, .insp-tab:hover { color: var(--text-0); background: rgba(255,255,255,.03); }
 .lp-tab.on, .insp-tab.on { color: var(--text-0); background: var(--bg-2); }
