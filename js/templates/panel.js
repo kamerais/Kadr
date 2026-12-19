@@ -201,6 +201,28 @@ export function renderTemplatePanel(el, clip) {
           : h('div', { class: 'kt-hint' }, 'Plik zdjęcia nie jest wczytany – wskaż go ponownie w bibliotece mediów.');
         break;
       }
+      case 'place': {
+        // Miejsce na mapie: podpowiedzi z wbudowanej bazy miejscowości (offline) + podgląd współrzędnych.
+        const listId = id + '-list';
+        const list = h('datalist', { id: listId });
+        const inp = textHandlers(h('input', { id, class: 'kt-input', type: 'text', value: v ?? '', autocomplete: 'off' }));
+        inp.setAttribute('list', listId);
+        const info = h('div', { class: 'kt-hint' });
+        control = h('div', {}, inp, list, info);
+        import('../map/geo.js').then(G => {
+          const show = () => {
+            const r = G.resolvePlace(inp.value);
+            info.textContent = !inp.value.trim() ? 'Wpisz miasto, państwo albo współrzędne (np. 50.06, 19.94).'
+              : r ? `${r.lat.toFixed(2).replace('.', ',')}°, ${r.lon.toFixed(2).replace('.', ',')}°${r.country ? ' · ' + r.country : ''}${r.approx ? ' · środek państwa' : ''}`
+              : (G.geoReady() ? 'Nie znaleziono – spróbuj nazwy oryginalnej (np. „Lisboa”) albo wpisz współrzędne.' : 'Wczytywanie bazy miejsc…');
+          };
+          const suggest = () => { list.replaceChildren(...G.suggestPlaces(inp.value).map(o => h('option', { value: o.value }, o.label))); show(); };
+          inp.addEventListener('input', suggest);
+          G.loadGeo().then(show, () => { info.textContent = 'Nie udało się wczytać bazy miejsc.'; });
+          show();
+        });
+        break;
+      }
       case 'media': {
         const items = mediaOptions();
         control = h('select', { id, class: 'kt-input', onchange: e => set(pd.key, e.target.value) },

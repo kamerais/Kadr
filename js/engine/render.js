@@ -75,7 +75,10 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   const W = project.width, H = project.height;
   if (clip.type === 'template') {
     const def = templates()[clip.templateId];
-    if (def && mode !== 'play') await preloadTemplateImages(def, templateParams(def, clip));
+    if (def && mode !== 'play') {
+      await preloadTemplateImages(def, templateParams(def, clip));
+      if (def.prepare) { try { await def.prepare(templateParams(def, clip)); } catch (e) { warnOnce('prep:' + clip.templateId, 'prepare szablonu', e); } }
+    }
     // rysowanie odroczone: po zebraniu klatek mediów (podkład = materiał pod szablonem), zob. gather()
     return { deferredTemplate: true, clip, localT, W, H, cacheName: mode === 'exact' ? 'exact' : 'preview' };
   }

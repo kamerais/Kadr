@@ -25,6 +25,7 @@
       "css/**",
       "js/**",
       "vendor/**",
+      "assets/**",
       "electron/**",
       "package.json"
     ],
