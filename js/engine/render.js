@@ -1,6 +1,7 @@
 // Składanie klatki projektu w czasie t: zbiera źródła aktywnych klipów (podgląd lub dokładne) i woła kompozytor.
 import { store } from '../core/store.js';
 import { activeVideoClips, clipEnd } from '../core/model.js';
+import { compoundOf, subProject, MAX_NEST_DEPTH } from '../core/compound.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
 
@@ -73,6 +74,16 @@ function drawTemplate(clip, localT, W, H, cacheName, underlay = null) {
  */
 async function sourceFor(project, clip, localT, mode, ctx) {
   const W = project.width, H = project.height;
+  // warstwa korekcyjna: bez własnego obrazu – kompozytor stosuje jej kolor/efekty do tego, co pod nią
+  if (clip.type === 'adjust') return { adjust: true, width: W, height: H };
+  // klip zagnieżdżony: warstwy jego osi w czasie wewnętrznym (składane przez kompozytor do osobnego bufora)
+  if (clip.type === 'compound') {
+    const comp = compoundOf(project, clip);
+    if (!comp || (ctx.depth || 0) >= MAX_NEST_DEPTH) return null;
+    const innerT = (clip.in || 0) + Math.max(0, localT) * (clip.speed || 1);
+    const g = await gather(subProject(project, comp), innerT, mode, { closers: ctx.closers, mediaUse: ctx.mediaUse, depth: (ctx.depth || 0) + 1 }, true);
+    return { nested: g.layers, width: W, height: H, key: 'n' + clip.id };
+  }
   if (clip.type === 'template') {
     const def = templates()[clip.templateId];
     if (def && mode !== 'play') await preloadTemplateImages(def, templateParams(def, clip));
@@ -153,7 +164,7 @@ function resolveTemplates(layers) {
 }
 
 /** Zbiera warstwy klatki (bez rysowania). */
-async function gather(project, t, mode) {
+async function gather(project, t, mode, parentCtx = null, nested = false) {
   const fps = project.fps || 30;
   const act = activeVideoClips(project, t);
   const plans = [];
@@ -162,7 +173,7 @@ async function gather(project, t, mode) {
     const localT = t - clip.start;
     const tr = clip.transitionIn;
     let trans = null;
-    if (tr && tr.duration > 0 && localT < tr.duration) {
+    if (tr && tr.duration > 0 && localT < tr.duration && clip.type !== 'adjust') {
       const prev = prevClipOnTrack(track, clip, fps);
       let from = null;
       if (prev) {
@@ -175,7 +186,7 @@ async function gather(project, t, mode) {
     }
     plans.push({ clip, localT, trans, ti: project.tracks.indexOf(track) });
   }
-  const ctx = { closers: [], mediaUse: new Map() };
+  const ctx = parentCtx || { closers: [], mediaUse: new Map(), depth: 0 };
   const layers = [];
   const jobs = [];
   for (const p of plans) {
@@ -188,7 +199,7 @@ async function gather(project, t, mode) {
       if (f) {
         const FL = { clip: f.clip, localT: f.localT, src: null };
         L.transition.from = FL;
-        jobs.push(sourceFor(project, f.clip, f.localT, mode, { ...ctx, hold: f.hold, closers: ctx.closers, mediaUse: ctx.mediaUse })
+        jobs.push(sourceFor(project, f.clip, f.localT, mode, { ...ctx, hold: f.hold })
           .then(s => { FL.src = s; }));
       }
     }
@@ -196,7 +207,7 @@ async function gather(project, t, mode) {
   }
   await Promise.all(jobs);
   resolveTemplates(layers);
-  if (mode === 'play') prerollUpcoming(project, t);
+  if (mode === 'play' && !nested) prerollUpcoming(project, t);
   return { layers, closers: ctx.closers };
 }
 

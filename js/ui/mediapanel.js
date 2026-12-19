@@ -8,6 +8,7 @@ import { button, segmented, contextMenu, confirmDialog, toast } from './widgets.
 import { getPoster, forgetThumbs } from './thumbs.js';
 import { dragState } from './timeline.js';
 import * as E from './edit.js';
+import { usesMedia } from '../core/compound.js';
 import { decorateMediaThumb, proxyMenuItems, proxyToolbarButton } from '../proxy/ui.js';
 
 let root, grid, filter = 'all', sig = '';
@@ -40,7 +41,7 @@ export function renderMediaPanel(el) {
 bus.on('project:changed', () => root?.isConnected && refresh());
 bus.on('media:added', () => root?.isConnected && refresh());
 
-function used(mediaId) { return store.project.tracks.some(t => t.clips.some(c => c.mediaId === mediaId)); }
+function used(mediaId) { return usesMedia(store.project, mediaId); }
 
 function refresh() {
   const media = store.project.media.filter(m => filter === 'all' || m.kind === filter);
@@ -121,6 +122,7 @@ async function removeMedia(m) {
   store.update(p => {
     p.media = p.media.filter(x => x.id !== m.id);
     for (const t of p.tracks) t.clips = t.clips.filter(c => c.mediaId !== m.id);
+    for (const k of Object.values(p.compounds || {})) for (const t of k.tracks) t.clips = t.clips.filter(c => c.mediaId !== m.id);
   }, 'media-remove');
   E.pruneSelection();
 }

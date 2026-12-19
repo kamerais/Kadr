@@ -8,6 +8,7 @@ import { bus } from '../core/bus.js';
 import { store } from '../core/store.js';
 import { mediaRegistry } from '../core/media.js';
 import { clipEnd, projectDuration, valueAt } from '../core/model.js';
+import { flattenCompoundAudio } from '../core/compound.js';
 
 const DEFAULT_SR = 48000;
 const LEAD = 0.06;          // s wyprzedzenia przy planowaniu startu (żeby nie uciąć pierwszej próbki)
@@ -128,15 +129,19 @@ function audibleClips(project) {
   const out = [];
   for (const track of project.tracks) {
     for (const clip of track.clips) {
-      if (clip.type !== 'media' || !clip.mediaId) continue;
-      const m = project.media.find(x => x.id === clip.mediaId);
-      if (!mediaHasAudio(m)) continue;
-      // dźwięk tego obrazu leży osobno na ścieżce audio (połączony klip) – nie graj go drugi raz
-      if (track.kind === 'video' && clip.audio?.detached) continue;
-      out.push({ track, clip });
+      // klip zagnieżdżony: jego ścieżki audio/wideo przeliczone na czas osi (gra przez szynę ścieżki zewnętrznej)
+      if (clip.type === 'compound') { out.push(...flattenCompoundAudio(project, track, clip, isAudible)); continue; }
+      if (isAudible(track, clip, project)) out.push({ track, clip });
     }
   }
   return out;
+}
+function isAudible(track, clip, project) {
+  if (clip.type !== 'media' || !clip.mediaId) return false;
+  const m = project.media.find(x => x.id === clip.mediaId);
+  if (!mediaHasAudio(m)) return false;
+  // dźwięk tego obrazu leży osobno na ścieżce audio (połączony klip) – nie graj go drugi raz
+  return !(track.kind === 'video' && clip.audio?.detached);
 }
 
 function makeMaster(ctx) {

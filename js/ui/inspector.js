@@ -39,7 +39,8 @@ export function initInspector(el) {
 function tabsFor(clip, track) {
   if (!clip) return [];
   const media = E.mediaOf(store.project, clip);
-  if (track.kind === 'audio') return ['audio'];
+  if (clip.type === 'adjust') return ['color', 'effects', 'image'];
+  if (track.kind === 'audio') return clip.type === 'compound' ? ['image'] : ['audio'];
   const t = ['image', 'color', 'effects', 'transition'];
   if (clip.type === 'media' && media?.kind === 'video' && media.hasAudio !== false && !clip.audio?.detached) t.push('audio');
   if (clip.type === 'template') t.push('template');
@@ -180,6 +181,11 @@ function renderImageTab(pane, clip, track) {
   info.append(h('div.k-row', button('Do głowicy', () => store.update(pp => { getClip(pp, id).start = store.playhead; }, 'clip-move'), { small: true, icon: 'chevR', title: 'Przesuń początek klipu do głowicy' }),
     button('Dopasuj do kadru', () => store.update(pp => { const c = getClip(pp, id); c.transform.scale = 1; c.transform.x = 0; c.transform.y = 0; }, 'transform'), { small: true, icon: 'fit' })));
   pane.append(sec, info);
+  // usuwanie tła AI (opcjonalne, domyślnie wyłączone) – tylko obraz z pliku na ścieżce wideo
+  if (clip.type === 'media' && media && media.kind !== 'audio' && track.kind === 'video') {
+    const bgEl = h('div.insp-bg'); pane.append(bgEl);
+    mountExternal(bgEl, '../bg/panel.js', 'renderBgRemovePanel', clip);
+  }
   refreshKf();
 }
 

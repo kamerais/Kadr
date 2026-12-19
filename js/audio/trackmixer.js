@@ -6,6 +6,7 @@ import { clipEnd } from '../core/model.js';
 import { mixer } from './mixer.js';
 import { h, rafBatch } from '../ui/util.js';
 import { icon } from '../ui/icons.js';
+import { loudnessButton } from './loudnessui.js';
 
 const MIN_DB = -60, MAX_DB = 12;
 const dbPos = db => Math.max(0, Math.min(1, (db - MIN_DB) / (0 - MIN_DB)));
@@ -19,7 +20,7 @@ export function renderTrackMixer(el) {
   const root = h('div.tmx');
   const strips = h('div.tmx-strips');
   const masterSlot = h('div.tmx-master');
-  root.append(h('div.tmx-head', icon('mixer', 15), h('strong', 'Mikser ścieżek'), h('span.tmx-hint', 'Suwak: głośność ścieżki · dwuklik: 0 dB')), h('div.tmx-body', strips, masterSlot));
+  root.append(h('div.tmx-head', icon('mixer', 15), h('strong', 'Mikser ścieżek'), h('span.tmx-hint', 'Suwak: głośność ścieżki · dwuklik: 0 dB'), loudnessButton()), h('div.tmx-body', strips, masterSlot));
   el.replaceChildren(root);
   const meters = new Map(); // trackId -> canvas
 
