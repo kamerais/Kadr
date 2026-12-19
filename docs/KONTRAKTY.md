@@ -60,6 +60,34 @@ Teksty interfejsu po polsku.
 - `js/export/presets.js`: presety platform (domyślnie YouTube), rozdzielczości 1080p/1440p/2160p (+ 9:16 Shorts/TikTok/Reels), FPS 24/25/30/50/60, kodeki H.264 i H.265 (HEVC) przez WebCodecs z `hardwareAcceleration:'prefer-hardware'` (NVENC na RTX).
 - `js/export/exporter.js`: `exportVideo({width,height,fps,codec,bitrate,from,to,onProgress,signal}) → Promise<Blob>` (MP4 przez mediabunny). `js/export/dialog.js`: `openExportDialog()`.
 
+## Moduły 0.3
+### Baza – `js/core/db.js`
+`idb(store, mode, fn)`, `db()`; IndexedDB `kadr` w wersji 3, magazyny: `kv`, `files`, `projects`, `proxies`, `versions`. Nowe magazyny dodawaj tylko tu (podbij `DB_VERSION`).
+
+### Napisy z mowy – `js/subs/*`, `js/templates/t-subtitle.js` (OPCJONALNE, domyślnie wyłączone)
+- `project.subtitles = {enabled:false, engine:'whisper-turbo'|'elevenlabs', language:'pl', style, position:'dol'|'srodek'|'gora', size, color, accent, upper}`; `ensureSubs(p)` uzupełnia.
+- Plansze = klipy szablonu `templateId:'subtitle'` na ścieżce wideo z `track.role === 'subtitles'` (nazwa „Napisy”, pierwsza w `p.tracks`, czyli na wierzchu). Parametry: `text`, `words:[{w,s,e}]` (s od początku klipu), `style`, `position`, `size`, `color`, `accent`, `upper`.
+- `draw` zależy tylko od `t, w, h, params` – eksport z inną proporcją rysuje ścieżki napisów na nowo w rozdzielczości wyjściowej.
+- Inne moduły nie kładą klipów na ścieżce `role:'subtitles'` (`addTemplateClip` ją pomija). Szablon z `hidden:true` nie pojawia się w bibliotece.
+- Silniki: Whisper large-v3 turbo lokalnie (transformers.js z `vendor/transformers`, WebGPU, model z huggingface.co w cache przeglądarki, Web Worker `js/subs/whisper.worker.js`) albo ElevenLabs Scribe (klucz w `localStorage['kadr.subs.elevenlabsKey']`). Tryb testowy: `?subsMock=1`.
+- Zakładka lewego panelu `subs` (strony Montaż i Grafika); SRT/VTT import i eksport.
+
+### Eksport pod platformy + auto-reframe – `js/export/reframe.js`
+- `renderAt(t, {exact, canvas, project, hideTrackRoles})` – `hideTrackRoles` pomija ścieżki o danych rolach.
+- `exportVideo({..., fit:'auto'|'center'|'contain'|'blur', offsetX (-1…1), reframe})`; faza postępu `'analyze'`; `blob.exportInfo` ma `fit`, `faces`.
+- `analyzeReframe({from,to,outW,outH,project?,signal?,onProgress?,renderFrame?})` (cache wg treści projektu, zakresu, proporcji): FaceDetector (Electron: `enableBlinkFeatures:'FaceDetector'`) albo heurystyka ruch/krawędzie/skóra, wykrywanie cięć, wygładzanie jak operator kamery.
+- Preset może mieć `vertical`, `hint`, `limit {max, soft?, note}`, `safe {top,bottom,left,right}` (strefy zasłonięte przez UI platformy).
+
+### Proxy – `js/proxy/*`
+- `mediaRegistry.previewUrl(id)` – adres do podglądu (proxy, gdy istnieje i przełącznik jest włączony); `url()/file()` zawsze oryginał (eksport, dokładne klatki). `setPreviewResolver(fn)` ustawia `js/proxy/proxy.js`.
+- `frameSource.forgetPreview(mediaId)`; zdarzenie `proxy:changed {mediaId|null, status?, progress?, enabled?}`.
+- Magazyn `proxies` {file, width, height, createdAt, sourceSize, sourceName}; localStorage `kadr.proxy.enabled|size|auto`.
+
+### Historia wersji – `js/ui/history.js`
+- Magazyn `versions`, klucz `${projectId}:${at}` {projectId, at, label, auto, name, clips, duration, thumb, project}.
+- Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
+- `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.
