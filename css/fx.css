@@ -157,3 +157,8 @@
 .kfx-ov-h.e { left: 100%; top: 50%; cursor: ew-resize; } .kfx-ov-h.w { left: 0; top: 50%; cursor: ew-resize; }
 .kfx-ov-rot { position: absolute; left: 50%; top: calc(100% + 14px); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--text-0); cursor: grab; }
 .kfx-ov-done { position: fixed; right: 18px; top: 64px; pointer-events: auto; box-shadow: var(--shadow); }
+
+/* podgląd przejścia na żywo w podglądzie programu (js/fx/livepreview.js) */
+.kfx-live-wrap { position: absolute; z-index: 3; pointer-events: none; }
+.kfx-live { display: block; width: 100%; height: 100%; }
+.kfx-live-badge { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 6px; background: rgba(15,16,19,.82); border: 1px solid rgba(255,122,69,.6); color: var(--text-0); font-size: 11.5px; font-weight: 600; }

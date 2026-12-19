@@ -18,6 +18,13 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Karta streamera (styl Twitch i styl Kick): awatar, nick, plakietka „NA ŻYWO”, tytuł, kategoria, widzowie, rosnąca liczba obserwujących i wyskakujące „+1 … obserwuje”.
 - Bez logo i nazw platform; zdjęcia i liczby podaje użytkownik (import z profilu nie jest możliwy bez logowania i łamałby regulamin serwisów).
 
+## Zrobione (0.4)
+- Wykrywanie ujęć w gotowym nagraniu i podział klipu na ujęcia (czułość na żywo, znaczniki).
+- Mikser: panorama, EQ 4-pasmowy z krzywą i kompresor na ścieżkę, mierniki stereo (szczyt, RMS, przester, redukcja), presety kanału.
+- Dopasowanie koloru ujęcia do innego jednym kliknięciem.
+- Podgląd przejść na żywo w podglądzie programu + 4 nowe przejścia.
+- Archiwum projektu (zebranie plików do folderu) i ponowne łączenie przeniesionych plików.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):
