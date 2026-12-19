@@ -45,6 +45,10 @@ Teksty interfejsu po polsku.
   - `TRANSITIONS[type] = {type, label, frag}`.
   - `LOOKS = [{id, label, color:{…częściowe DEFAULT_COLOR}, effects:[{type, params}]}]`.
 - Konwencja shaderów: `#version 300 es`, `precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform vec2 u_res; uniform float u_time;` + `uniform float u_<key>` dla każdego parametru. Przejścia: `u_from, u_to, u_progress (0..1), u_res`. Kolory w teksturach są w premultiplied alpha.
+- LUT-y (`js/fx/lut.js`): `clip.color.lut = {id, name, strength 0..1, enabled}` (null = brak). Id `builtin:*` (wbudowane, generowane w kodzie: ciepły film, teal & orange, chłodny, cz-b) albo `lut_*` (plik użytkownika w magazynie IndexedDB `luts` {id, name, size, data:Float32Array N³·3, addedAt}).
+  `parseCube(text)` (3D do 65³, 1D → 3D 33³), `importCubeFile(file)`, `listLuts()`, `deleteLut(id)`, `getLut(id)` (synchronicznie; ładuje i woła `render:request`), `loadLut(id)`, `preloadProjectLuts(project)` (render dokładny/eksport czeka na LUT-y), `lutStrip(lut)`.
+  Kompozytor wgrywa LUT jako pasek 2D (szer. N·N, wys. N, plaster = niebieski) do `u_lut`, `u_lutSize`, siła w `u_lutEnabled`; LUT stosowany na końcu korekcji (sRGB). Brakujący LUT – ostrzeżenie raz, render bez niego. Kopiuj/wklej korekcję przenosi LUT.
+- Wektoroskopy (`js/ui/scopes.js`, lewy panel strony Kolor): przebieg, parada, histogram, wektoroskop (Cb/Cr BT.709, linia skóry, cele 75%, wzmocnienie 1×/2×/4×) i tryb „Oba” (przebieg + wektoroskop).
 - `js/fx/panels.js`: `renderColorPanel(el, clip)`, `renderEffectsPanel(el, clip)`, `renderTransitionPanel(el, clip)`, `renderFxLibrary(el)`.
 
 ### D. Animowane szablony B-roll — `js/templates/*`

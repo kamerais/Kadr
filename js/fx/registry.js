@@ -119,7 +119,7 @@ uniform float u_vignette;
 uniform vec3 u_lift;
 uniform vec3 u_gamma;
 uniform vec3 u_gain;
-uniform float u_lutEnabled;   // 0 = wył., 0..1 = siła LUT (na razie zawsze 0)
+uniform float u_lutEnabled;   // 0 = wył., 0..1 = siła LUT (ustawia kompozytor, gdy tekstura LUT jest gotowa)
 uniform float u_lutSize;      // N (np. 33); LUT jako pasek 2D: szer. N*N, wys. N, plaster = niebieski
 uniform sampler2D u_lut;
 ` + LIB + `
@@ -192,7 +192,8 @@ export function colorUniforms(color = {}) {
   const u = {};
   for (const p of COLOR_PARAMS) u['u_' + p.key] = num(c[p.key], p.default);
   u.u_lift = vec3(c.lift); u.u_gamma = vec3(c.gamma); u.u_gain = vec3(c.gain);
-  u.u_lutEnabled = 0; // LUT – zarezerwowane (c.lut)
+  // LUT: siła z c.lut; kompozytor zeruje ją, gdy danych LUT-a (jeszcze) nie ma i podaje u_lutSize + teksturę u_lut.
+  u.u_lutEnabled = c.lut && c.lut.id && c.lut.enabled !== false ? Math.min(1, Math.max(0, num(c.lut.strength, 1))) : 0;
   u.u_lutSize = 33;
   return u;
 }
@@ -201,7 +202,7 @@ export function isColorDefault(color) {
   if (!color) return true;
   for (const p of COLOR_PARAMS) if (Math.abs(num(color[p.key], 0)) > 1e-4) return false;
   for (const k of ['lift', 'gamma', 'gain']) if (vec3(color[k]).some(x => Math.abs(x) > 1e-4)) return false;
-  return !color.lut;
+  return !(color.lut && color.lut.id && color.lut.enabled !== false && num(color.lut.strength, 1) > 1e-4);
 }
 
 // ---------------------------------------------------------------- efekty

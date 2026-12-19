@@ -13,10 +13,13 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Proxy: lżejsze kopie ciężkich plików (540p/720p/1080p) do płynnego podglądu, eksport zawsze z oryginałów.
 - Historia wersji: automatyczne migawki co kilka minut, wersje z nazwą, przywracanie (cofalne) i otwieranie wersji jako kopii.
 
+## Zrobione (0.4)
+- Kolor: wektoroskop (i tryb przebieg + wektoroskop) na stronie Kolor; własne LUT-y .cube (3D/1D) z biblioteką, siłą i wbudowanymi lookami LUT.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):
   transkrypcja → tłumaczenie → synteza mowy klonem głosu użytkownika (np. ElevenLabs) dopasowana czasowo do oryginału →
   eksport JEDNEGO pliku z wieloma ścieżkami audio (po jednej na język) zamiast osobnych wersji.
   Grafiki na ekranie możliwie neutralne językowo; tekst z dokumentów → przetłumaczone napisy.
-- LUT-y (.cube), maski rysowane, śledzenie obiektu (np. rozmycie osoby).
+- Maski rysowane, śledzenie obiektu (np. rozmycie osoby).

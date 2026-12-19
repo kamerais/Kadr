@@ -2,6 +2,7 @@
 import { store } from '../core/store.js';
 import { activeVideoClips, clipEnd } from '../core/model.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
+import { preloadProjectLuts } from '../fx/lut.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
 
 let previewComp = null;
@@ -203,6 +204,7 @@ async function gather(project, t, mode) {
 /** Wspólne: zbiera źródła i rysuje kompozytorem. */
 async function renderWith(comp, project, t, mode) {
   await loadRegistries();
+  if (mode === 'exact') await preloadProjectLuts(project); // eksport: LUT-y muszą być gotowe przed pierwszą klatką
   if (mode !== 'exact') beginFrame();
   let g;
   try { g = await gather(project, t, mode); }
