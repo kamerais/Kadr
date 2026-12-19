@@ -21,14 +21,35 @@ export const RESOLUTIONS = [
 ];
 
 // bitrate w bit/s dla 24–30 fps (H.264); dla 48–60 fps i HEVC przelicza recommendedBitrate().
+// limit: {max (s), soft? (s), note} – długość, powyżej której platforma odrzuci plik albo nie potraktuje go jako krótkiej formy.
+// safe: strefy zasłaniane przez interfejs aplikacji (ułamki kadru) – podgląd w oknie eksportu.
+// Źródła (grudzień 2026): Shorts do 3 min (support.google.com/youtube/answer/15424877),
+// Reels: wgrywanie do 20 min, polecane w zakładce Reels do 3 min; TikTok: nagrywanie w aplikacji do 10 min,
+// wgrywanie z komputera do 60 min; X: do 2:20 dla kont bez Premium.
 export const PRESETS = [
-  { id: 'youtube-1080p', label: 'YouTube 1080p', platform: 'YouTube', width: 1920, height: 1080, fps: 30, codec: 'h264', bitrate: 10_000_000 },
-  { id: 'youtube-1440p', label: 'YouTube 1440p (2K)', platform: 'YouTube', width: 2560, height: 1440, fps: 30, codec: 'h264', bitrate: 20_000_000 },
-  { id: 'youtube-2160p', label: 'YouTube 4K', platform: 'YouTube', width: 3840, height: 2160, fps: 30, codec: 'h264', bitrate: 45_000_000 },
-  { id: 'youtube-shorts', label: 'YouTube Shorts', platform: 'YouTube', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 12_000_000 },
-  { id: 'tiktok', label: 'TikTok', platform: 'TikTok', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 10_000_000 },
-  { id: 'instagram-reels', label: 'Instagram Reels', platform: 'Instagram', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 10_000_000 },
-  { id: 'instagram-feed', label: 'Instagram post 4:5', platform: 'Instagram', width: 1080, height: 1350, fps: 30, codec: 'h264', bitrate: 8_000_000 },
+  { id: 'youtube-1080p', label: 'YouTube 1080p', platform: 'YouTube', width: 1920, height: 1080, fps: 30, codec: 'h264', bitrate: 10_000_000,
+    hint: 'Film poziomy 16:9. YouTube i tak przekoduje plik – wyższy bitrate = lepsza jakość po przetworzeniu.' },
+  { id: 'youtube-1440p', label: 'YouTube 1440p (2K)', platform: 'YouTube', width: 2560, height: 1440, fps: 30, codec: 'h264', bitrate: 20_000_000,
+    hint: 'Od 1440p YouTube używa lepszego kodeka (VP9/AV1) także dla widzów oglądających w 1080p.' },
+  { id: 'youtube-2160p', label: 'YouTube 4K', platform: 'YouTube', width: 3840, height: 2160, fps: 30, codec: 'h264', bitrate: 45_000_000,
+    hint: 'Najlepsza jakość po przetworzeniu przez YouTube. H.265 da mniejszy plik przy tej samej jakości.' },
+  { id: 'youtube-shorts', label: 'YouTube Shorts', platform: 'YouTube', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 12_000_000, vertical: true,
+    limit: { max: 180, note: 'Shorts mogą mieć najwyżej 3 minuty – dłuższy pionowy film trafi na YouTube jako zwykły film.' },
+    safe: { top: 0.07, bottom: 0.2, left: 0.04, right: 0.16 },
+    hint: 'Pion 9:16. Ważne napisy i twarze trzymaj w środku – dół i prawy bok zasłania interfejs.' },
+  { id: 'tiktok', label: 'TikTok', platform: 'TikTok', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 10_000_000, vertical: true,
+    limit: { max: 3600, soft: 600, note: 'TikTok przyjmuje do 10 min z telefonu i do 60 min wgrywane z komputera. Najlepiej działają krótkie filmy.' },
+    safe: { top: 0.09, bottom: 0.22, left: 0.05, right: 0.15 },
+    hint: 'Pion 9:16, do 30/60 kl/s. Opis i przyciski zasłaniają dolne ~20% i prawy bok.' },
+  { id: 'instagram-reels', label: 'Instagram Reels', platform: 'Instagram', width: 1080, height: 1920, fps: 30, codec: 'h264', bitrate: 10_000_000, vertical: true,
+    limit: { max: 1200, soft: 180, note: 'Reels można wgrać do 20 min, ale polecane innym widzom (zakładka Reels) są głównie te do 3 min.' },
+    safe: { top: 0.1, bottom: 0.24, left: 0.05, right: 0.14 },
+    hint: 'Pion 9:16. Siatka profilu pokazuje środek kadru w proporcji 3:4.' },
+  { id: 'instagram-feed', label: 'Instagram post 4:5', platform: 'Instagram', width: 1080, height: 1350, fps: 30, codec: 'h264', bitrate: 8_000_000,
+    hint: 'Post 4:5 zajmuje najwięcej miejsca w przeglądanym feedzie.' },
+  { id: 'x-landscape', label: 'X (Twitter) 1080p', platform: 'X', width: 1920, height: 1080, fps: 30, codec: 'h264', bitrate: 10_000_000,
+    limit: { max: 140, note: 'Konta X bez Premium mogą wgrać film do 2 min 20 s.' },
+    hint: 'Poziomy 16:9, H.264 + AAC.' },
   { id: 'custom', label: 'Własne ustawienia', platform: 'Własne', width: 1920, height: 1080, fps: 30, codec: 'h264', bitrate: 12_000_000 },
 ];
 

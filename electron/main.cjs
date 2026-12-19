@@ -51,6 +51,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
       backgroundThrottling: false, // eksport nie zwalnia, gdy okno jest w tle
+      enableBlinkFeatures: 'ShapeDetection', // FaceDetector (Windows: FaceAnalysis) – auto-reframe przy eksporcie do pionu
     },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });

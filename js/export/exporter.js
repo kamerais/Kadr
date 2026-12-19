@@ -8,6 +8,7 @@ import { store } from '../core/store.js';
 import { projectDuration } from '../core/model.js';
 import { mixer } from '../audio/mixer.js';
 import { CODECS, RESOLUTIONS, fpsRational } from './presets.js';
+import { createFitter, defaultFit, aspectDiffers, analyzeReframe, subtitleOverlay, SUBTITLE_ROLE } from './reframe.js';
 
 const AUDIO_BITRATE = 192_000;
 const even = n => Math.max(2, Math.round(n / 2) * 2);
@@ -79,6 +80,10 @@ const abortErr = () => new DOMException('Eksport anulowany', 'AbortError');
  * @param {AbortSignal} [o.signal]
  * @param {(t:number, opts:{exact:boolean}) => Promise<CanvasImageSource>} [o.renderFrame] – domyślnie renderAt z silnika
  * @param {boolean} [o.audio=true]
+ * @param {'auto'|'center'|'contain'|'blur'} [o.fit] – dopasowanie kadru, gdy proporcje wyjścia różnią się od projektu
+ *        (domyślnie: poziom→pion 'auto', pion→poziom 'blur', inaczej 'contain')
+ * @param {number} [o.offsetX=0] – przesunięcie kadru -1…1 dla 'center' (dla 'auto' – lekka poprawka)
+ * @param {object} [o.reframe] – gotowa analiza z analyzeReframe() (inaczej liczona tutaj dla fit 'auto')
  * @returns {Promise<Blob>} video/mp4
  */
 export async function exportVideo(o = {}) {
@@ -115,11 +120,11 @@ export async function exportVideo(o = {}) {
     if (!onProgress) return;
     const elapsed = (performance.now() - t0) / 1000;
     // wideo ≈ 95% pracy, audio ≈ 3%, finalizacja ≈ 2%
-    const progress = phase === 'audio' ? 0.03 * (extra.sub ?? 0) : phase === 'video' ? 0.03 + 0.95 * frame / total : phase === 'finalize' ? 0.98 : phase === 'done' ? 1 : 0;
+    const progress = phase === 'analyze' ? 0 : phase === 'audio' ? 0.03 * (extra.sub ?? 0) : phase === 'video' ? 0.03 + 0.95 * frame / total : phase === 'finalize' ? 0.98 : phase === 'done' ? 1 : 0;
     const vElapsed = extra.videoElapsed;
     const rate = vElapsed > 0 ? frame / vElapsed : 0;
     const eta = phase === 'video' && rate > 0 ? (total - frame) / rate : phase === 'done' ? 0 : null;
-    try { onProgress({ phase, frame, total, progress, elapsed, eta, fps: rate, hardware: sup.hardware, codec: codec.id }); } catch { /* ignore */ }
+    try { onProgress({ phase, frame, total, progress, sub: extra.sub, elapsed, eta, fps: rate, hardware: sup.hardware, codec: codec.id }); } catch { /* ignore */ }
   };
 
   const target = new BufferTarget();
@@ -148,22 +153,20 @@ export async function exportVideo(o = {}) {
     report('audio', 0, { sub: 1 });
   }
 
-  let scaleCanvas = null, scaleCtx = null;
-  const fit = src => {
-    const sw = src.width ?? src.videoWidth, sh = src.height ?? src.videoHeight;
-    if (sw === width && sh === height) return src;
-    if (!scaleCanvas) {
-      scaleCanvas = new OffscreenCanvas(width, height);
-      scaleCtx = scaleCanvas.getContext('2d', { alpha: false });
-      scaleCtx.imageSmoothingQuality = 'high';
-    }
-    // "contain" z czarnymi pasami, gdy proporcje się różnią
-    const s = Math.min(width / sw, height / sh);
-    const dw = sw * s, dh = sh * s;
-    scaleCtx.fillStyle = '#000'; scaleCtx.fillRect(0, 0, width, height);
-    scaleCtx.drawImage(src, (width - dw) / 2, (height - dh) / 2, dw, dh);
-    return scaleCanvas;
-  };
+  // Dopasowanie kadru (przycięcie / auto-reframe / pasy / rozmyte tło) + napisy rysowane w rozdzielczości wyjścia.
+  const differs = aspectDiffers(project.width, project.height, width, height);
+  const fitMode = differs ? (o.fit || defaultFit(project.width, project.height, width, height)) : 'contain';
+  const overlay = differs ? await subtitleOverlay(project) : null;
+  let path = null;
+  if (fitMode === 'auto') {
+    path = o.reframe || await analyzeReframe({
+      from, to, outW: width, outH: height, project, signal, renderFrame: o.renderFrame,
+      onProgress: p => report('analyze', 0, { sub: p }),
+    });
+    if (signal?.aborted) throw abortErr();
+  }
+  const fit = createFitter({ mode: fitMode, outW: width, outH: height, offset: o.offsetX ?? o.offset ?? 0, path, overlay });
+  const frameOpts = overlay ? { exact: true, hideTrackRoles: [SUBTITLE_ROLE] } : { exact: true };
 
   const onAbort = () => { output.cancel().catch(() => {}); };
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -184,9 +187,9 @@ export async function exportVideo(o = {}) {
       if (signal?.aborted) throw abortErr();
       await feedAudio(i * frameDur + 1);
       const t = from + i * frameDur;
-      const canvas = await renderFrame(t, { exact: true });
+      const canvas = await renderFrame(t, frameOpts);
       if (signal?.aborted) throw abortErr();
-      const sample = new VideoSample(fit(canvas), { timestamp: i * frameDur, duration: frameDur });
+      const sample = new VideoSample(fit(canvas, t), { timestamp: i * frameDur, duration: frameDur });
       try { await videoSource.add(sample, i === 0 ? { keyFrame: true } : undefined); } finally { sample.close(); }
       if ((i & 3) === 0 || i === total - 1) report('video', i + 1, { videoElapsed: (performance.now() - tv) / 1000 });
     }
@@ -204,7 +207,7 @@ export async function exportVideo(o = {}) {
   }
   report('done', total);
   const blob = new Blob([target.buffer], { type: 'video/mp4' });
-  blob.exportInfo = { width, height, fps, codec: codec.id, hardware: sup.hardware, audioCodec, frames: total, seconds: (performance.now() - t0) / 1000 };
+  blob.exportInfo = { width, height, fps, codec: codec.id, fit: fitMode, faces: !!path?.faces, hardware: sup.hardware, audioCodec, frames: total, seconds: (performance.now() - t0) / 1000 };
   return blob;
 }
 
