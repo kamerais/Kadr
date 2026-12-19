@@ -103,3 +103,8 @@ Teksty interfejsu po polsku.
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.
+
+### Znaczniki i rozdziały YouTube – `js/export/chapters.js`, `js/ui/markers.js`
+- Znacznik: `{id, t, label, note, color:'yellow'|'red'|'green'|'blue'|'purple'|'pink', chapter:true}` (brak `chapter` = rozdział, brak `color` = żółty); `E.updateMarker(id, patch)`.
+- `buildChapters(markers, {from, to, autoIntro}) → {chapters, text, problems:[{level:'error'|'info', text}], ok}` – czyste funkcje; czasy względem `from` (rozdział trwający w `from` zaczyna się od 0:00), zasady YouTube: 0:00, ≥3 rozdziały, każdy ≥10 s.
+- Panel `markers` w lewym panelu (Montaż, Cięcie); okno eksportu: opcja „Rozdziały YouTube ze znaczników” (domyślnie przy poziomym presecie YouTube), po eksporcie zapis `<nazwa> - rozdzialy.txt` + schowek. localStorage `kadr.chapters.intro`.

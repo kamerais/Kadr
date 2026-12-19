@@ -185,3 +185,14 @@ select.kx-input { cursor: pointer; }
 .ka-seg-btn.on { color: var(--text-0); background: color-mix(in srgb, var(--accent-2) 22%, var(--bg-2)); }
 .ka-seg-btn:disabled { opacity: .45; cursor: default; }
 .ka-row > .ka-seg { grid-column: 2 / 4; justify-self: start; }
+
+/* rozdziały YouTube ze znaczników */
+.kx-chapbox { display: none; }
+.kx-show-chap .kx-chapbox { display: flex; }
+.kx-chapbox .kx-check { white-space: normal; }
+.kx-chap-pre { display: none; margin: 0; padding: 7px 10px; max-height: 120px; overflow: auto; background: var(--bg-0); border: 1px solid var(--line); border-radius: 6px; font: 11.5px/1.5 var(--mono); color: var(--text-0); white-space: pre-wrap; }
+.kx-chap-probs { display: none; list-style: none; margin: 0; padding: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.kx-chap-on .kx-chap-pre, .kx-chap-on .kx-chap-probs { display: block; }
+.kx-chap-probs li.error { color: #ffb0bd; }
+.kx-chap-probs li + li { margin-top: 2px; }
+.kx-chap-warn { color: var(--warn); }

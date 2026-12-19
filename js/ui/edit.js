@@ -299,10 +299,18 @@ export function addMarker(t = store.playhead, label) {
   store.update(p => {
     p.markers ||= [];
     id = uid('mrk');
-    p.markers.push({ id, t, label: label || `Znacznik ${p.markers.length + 1}`, note: '' });
+    p.markers.push({ id, t, label: label || `Znacznik ${p.markers.length + 1}`, note: '', color: 'yellow', chapter: true });
     p.markers.sort((a, b) => a.t - b.t);
   }, 'marker');
   return id;
 }
 export function removeMarker(id) { store.update(p => { p.markers = (p.markers || []).filter(m => m.id !== id); }, 'marker'); }
 export function renameMarker(id, label) { store.update(p => { const m = p.markers.find(m => m.id === id); if (m) m.label = label; }, 'marker'); }
+/** Zmienia pola znacznika: {label?, note?, color?, chapter?, t?}. */
+export function updateMarker(id, patch) {
+  store.update(p => {
+    const m = (p.markers || []).find(m => m.id === id); if (!m) return;
+    Object.assign(m, patch);
+    if ('t' in patch) p.markers.sort((a, b) => a.t - b.t);
+  }, 'marker');
+}

@@ -5,6 +5,7 @@ import { PRESETS, CODECS, FPS_OPTIONS, RESOLUTIONS, DEFAULT_PRESET_ID, getPreset
 import { exportVideo, codecSupport, pickAudioCodec } from './exporter.js';
 import { mixer } from '../audio/mixer.js';
 import { ensureExportCss } from './style.js';
+import { buildChapters, isChapter } from './chapters.js';
 import { FIT_MODES, aspectDiffers, defaultFit, analyzeReframe, sampleThumbs, createFitter, drawSafeZones, subtitleOverlay, hasFaceDetector } from './reframe.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -64,6 +65,7 @@ export function openExportDialog(opts = {}) {
     exporting: false,
     fitChoice: null, offset: 0, safe: true,   // dopasowanie kadru (null = domyślne dla proporcji)
     batch: false, picked: new Set(),          // eksport kilku platform naraz
+    chapters: null,                           // rozdziały YouTube ze znaczników (null = automatycznie wg presetu)
   };
   const sel = selectionRange();
   if (sel) { st.from = sel.from; st.to = sel.to; }
@@ -110,6 +112,11 @@ export function openExportDialog(opts = {}) {
             <label class="kx-field"><span>Od</span><input type="text" class="kx-input kx-tc" data-k="from"></label>
             <label class="kx-field"><span>Do</span><input type="text" class="kx-input kx-tc" data-k="to"></label>
           </div>
+        </div>
+        <div class="kx-field kx-chapbox"><span>Rozdziały YouTube <em class="kx-chap-note"></em></span>
+          <label class="kx-check"><input type="checkbox" data-k="chap"> Rozdziały YouTube ze znaczników – po eksporcie zapisz listę (.txt) i skopiuj do schowka</label>
+          <pre class="kx-chap-pre"></pre>
+          <ul class="kx-chap-probs"></ul>
         </div>
         <div class="kx-summary"></div>
         <div class="kx-hints" aria-live="polite"></div>
@@ -209,6 +216,27 @@ export function openExportDialog(opts = {}) {
   const offIn = q('off');
   offIn.addEventListener('input', () => { st.offset = (parseInt(offIn.value, 10) || 0) / 100; drawStrip(); });
   $('[data-act="off0"]').addEventListener('click', () => { st.offset = 0; offIn.value = 0; drawStrip(); });
+  // Rozdziały YouTube
+  const chapIn = q('chap');
+  chapIn.addEventListener('change', () => { st.chapters = chapIn.checked; sync(); });
+  const hasChapterMarkers = () => (project.markers || []).some(isChapter);
+  const isYouTubeLong = id => { const p = getPreset(id); return p?.platform === 'YouTube' && !p.vertical; };
+  /** Czy rozdziały są włączone (domyślnie: preset YouTube poziomy i są znaczniki-rozdziały). */
+  const chaptersOn = () => hasChapterMarkers() && (st.chapters ?? (st.batch ? [...st.picked].some(isYouTubeLong) : isYouTubeLong(st.presetId)));
+  const chapterResult = () => { const [a, b] = currentRange(); return buildChapters(project.markers, { from: a, to: b, autoIntro: localStorage.getItem('kadr.chapters.intro') !== '0' }); };
+  /** Zapis i kopia listy rozdziałów po eksporcie. dir – folder (eksport wielu platform), jeśli wybrany. */
+  async function deliverChapters(baseName, dir = null) {
+    if (!chaptersOn()) return '';
+    const res = chapterResult();
+    if (!res.text) return '';
+    const name = `${baseName} - rozdzialy.txt`, blob = new Blob([res.text + '\n'], { type: 'text/plain;charset=utf-8' });
+    let saved = false;
+    if (dir) { try { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); saved = true; } catch (e) { console.warn('[export] zapis rozdziałów', e); } }
+    if (!saved) download(blob, name);
+    let copied = false;
+    try { await navigator.clipboard.writeText(res.text); copied = true; } catch { /* brak dostępu do schowka (np. okno bez fokusu) */ }
+    return ` Rozdziały YouTube: <b>${esc(name)}</b>${copied ? ' (skopiowane do schowka)' : ''}${res.ok ? '' : ' – <span class="kx-chap-warn">nie spełniają zasad YouTube</span>'}.`;
+  }
   const safeIn = q('safe'); safeIn.checked = st.safe;
   safeIn.addEventListener('change', () => { st.safe = safeIn.checked; drawStrip(); });
 
@@ -265,6 +293,18 @@ export function openExportDialog(opts = {}) {
       dlg.classList.toggle('kx-show-offset', mode === 'auto' || mode === 'center');
       $('.kx-fit-note').textContent = `${project.width}×${project.height} → ${tg.w}×${tg.h}${st.batch ? ' · ' + tg.label : ''}`;
       offIn.value = Math.round(st.offset * 100);
+    }
+    // rozdziały YouTube
+    const hasChap = hasChapterMarkers();
+    dlg.classList.toggle('kx-show-chap', hasChap);
+    if (hasChap) {
+      const on = chaptersOn();
+      chapIn.checked = on;
+      dlg.classList.toggle('kx-chap-on', on);
+      const res = chapterResult();
+      $('.kx-chap-note').textContent = res.chapters.length ? `${res.chapters.length} · ${res.ok ? 'gotowe do opisu' : 'do poprawy'}` : '';
+      $('.kx-chap-pre').textContent = res.text || 'Brak znaczników w zakresie eksportu.';
+      $('.kx-chap-probs').innerHTML = res.problems.map(p => `<li class="${p.level}">${esc(p.text)}</li>`).join('');
     }
     renderHints(len);
     scheduleStrip();
@@ -440,7 +480,8 @@ export function openExportDialog(opts = {}) {
       fill.style.width = '100%'; pct.textContent = '100%';
       phase.textContent = `Gotowe – ${fmtSize(blob.size)} w ${fmtDur(info.seconds)}`;
       eta.textContent = '';
-      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button>`);
+      const chapMsg = await deliverChapters(safeName(st.name));
+      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'}${chapMsg} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button>`);
       msg.querySelector('[data-act="again"]')?.addEventListener('click', () => download(lastBlob, lastName));
       dlg.dispatchEvent(new CustomEvent('kadr:exported', { detail: { blob }, bubbles: true }));
     } catch (e) {
@@ -514,7 +555,8 @@ export function openExportDialog(opts = {}) {
     closeBtn.textContent = 'Zamknij';
     phase.textContent = aborted ? 'Przerwano' : 'Gotowe';
     if (!aborted) { fill.style.width = '100%'; pct.textContent = '100%'; }
-    showMsg(failed.length || aborted ? 'warn' : 'ok', `Zapisano ${done.length} z ${list.length} plików${dir ? ` w folderze <b>${esc(dir.name)}</b>` : ' (pobieranie)'}.` + (failed.length ? ` Błąd: ${esc(failed.join(', '))}.` : ''));
+    const chapMsg = done.length && !aborted ? await deliverChapters(safeName(st.name), dir) : '';
+    showMsg(failed.length || aborted ? 'warn' : 'ok', `Zapisano ${done.length} z ${list.length} plików${dir ? ` w folderze <b>${esc(dir.name)}</b>` : ' (pobieranie)'}.` + (failed.length ? ` Błąd: ${esc(failed.join(', '))}.` : '') + chapMsg);
     sync();
   }
 
@@ -539,7 +581,7 @@ export function openExportDialog(opts = {}) {
 
   sync();
   requestAnimationFrame(() => { overlay.classList.add('in'); goBtn.focus(); });
-  openInstance = { close, focus: () => goBtn.focus(), element: dlg, start: startExport, state: st, sync };
+  openInstance = { close, focus: () => goBtn.focus(), element: dlg, start: startExport, state: st, sync, chapters: () => (chaptersOn() ? chapterResult() : null) };
   return openInstance;
 }
 
