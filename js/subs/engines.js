@@ -24,7 +24,7 @@ const abortErr = () => new DOMException('Przerwano', 'AbortError');
 // ───────────────────────── dźwięk ─────────────────────────
 /** Ścieżki, które mają dźwięk (do wyboru „ścieżki z mową”). */
 export function audibleTracks(p = store.project) {
-  return p.tracks.filter(t => t.clips.some(c => c.type === 'media' && c.mediaId && p.media.find(m => m.id === c.mediaId && m.kind !== 'image' && m.hasAudio !== false)));
+  return p.tracks.filter(t => t.clips.some(c => c.type === 'media' && c.mediaId && !(t.kind === 'video' && c.audio?.detached) && p.media.find(m => m.id === c.mediaId && m.kind !== 'image' && m.hasAudio !== false)));
 }
 
 /** Miks wybranych ścieżek w zakresie [from, to) → mono 16 kHz Float32Array (bez limitera, z głośnością klipów). */

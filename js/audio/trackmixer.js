@@ -12,7 +12,7 @@ const dbPos = db => Math.max(0, Math.min(1, (db - MIN_DB) / (0 - MIN_DB)));
 const fmtDb = db => db <= MIN_DB ? '−∞' : (db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db).toFixed(1);
 
 function tracksWithAudio(p) {
-  return p.tracks.filter(t => t.kind === 'audio' || t.clips.some(c => c.type === 'media' && p.media.find(m => m.id === c.mediaId)?.kind === 'video' && p.media.find(m => m.id === c.mediaId)?.hasAudio !== false));
+  return p.tracks.filter(t => t.kind === 'audio' || t.clips.some(c => c.type === 'media' && !c.audio?.detached && p.media.find(m => m.id === c.mediaId)?.kind === 'video' && p.media.find(m => m.id === c.mediaId)?.hasAudio !== false));
 }
 
 export function renderTrackMixer(el) {

@@ -32,6 +32,63 @@ function getDecodeCtx() {
 function mediaById(id) { return store.project.media.find(m => m.id === id); }
 function mediaHasAudio(m) { return !!m && m.kind !== 'image' && m.hasAudio !== false; }
 
+const WHOLE_FILE_LIMIT = 1.5 * 2 ** 30; // decodeAudioData wymaga całego pliku w pamięci
+let MB = null;
+const mb = () => MB || (MB = import('../../vendor/mediabunny.min.mjs'));
+
+/** Wartość kanału wyjściowego (0 = L, 1 = R) z układu wielokanałowego (L R C LFE Ls Rs …). */
+function downmixWeights(n) {
+  if (n <= 2) return null;
+  const k = Math.SQRT1_2;
+  const L = new Float32Array(n), R = new Float32Array(n);
+  L[0] = 1; R[1] = 1;
+  if (n >= 3) { L[2] = k; R[2] = k; }
+  if (n >= 6) { L[4] = k; R[5] = k; } else if (n === 5) { L[3] = k; R[4] = k; } else if (n === 4) { L[2] = 1; L[3] = 0; R[2] = 0; R[3] = 1; }
+  return [L, R];
+}
+
+/** Dekoduje pierwszą ścieżkę audio pliku przez mediabunny do jednego AudioBuffer (max. 2 kanały). */
+async function decodeWithMediabunny(file) {
+  const { Input, BlobSource, ALL_FORMATS, AudioBufferSink } = await mb();
+  const input = new Input({ source: new BlobSource(file, { maxCacheSize: 32 * 2 ** 20 }), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track) return null;
+    if (!(await track.canDecode())) throw new Error(`kodek ${track.codec || '?'} nie jest obsługiwany przez dekoder`);
+    const sr = track.sampleRate, srcCh = track.numberOfChannels || 2;
+    const outCh = Math.min(2, srcCh);
+    const end = await track.computeDuration();
+    if (!(end > 0)) return null;
+    const length = Math.ceil(end * sr) + 1;
+    const out = new AudioBuffer({ length, numberOfChannels: outCh, sampleRate: sr });
+    const dst = [...Array(outCh)].map((_, c) => out.getChannelData(c));
+    const sink = new AudioBufferSink(track);
+    let written = 0;
+    for await (const { buffer, timestamp } of sink.buffers()) {
+      let at = Math.round(timestamp * sr), skip = 0;
+      if (at < 0) { skip = -at; at = 0; }
+      const n = Math.min(buffer.length - skip, length - at);
+      if (n <= 0) continue;
+      const ch = buffer.numberOfChannels, w = downmixWeights(ch);
+      if (!w) {
+        for (let c = 0; c < outCh; c++) dst[c].set(buffer.getChannelData(Math.min(c, ch - 1)).subarray(skip, skip + n), at);
+      } else {
+        for (let i = 0; i < ch; i++) {
+          const src = buffer.getChannelData(i);
+          for (let c = 0; c < 2; c++) {
+            const g = w[c][i]; if (!g) continue;
+            const d = dst[c];
+            for (let k = 0; k < n; k++) d[at + k] += src[skip + k] * g;
+          }
+        }
+      }
+      written += n;
+    }
+    if (!written) throw new Error('dekoder nie zwrócił żadnych próbek');
+    return out;
+  } finally { input.dispose?.(); }
+}
+
 /** Dekoduje dźwięk pliku raz (cache po mediaId). Zwraca AudioBuffer albo null. */
 export function decodeMedia(mediaId) {
   if (buffers.has(mediaId)) return Promise.resolve(buffers.get(mediaId));
@@ -40,17 +97,20 @@ export function decodeMedia(mediaId) {
   const m = mediaById(mediaId);
   if (!file || (m && !mediaHasAudio(m))) return Promise.resolve(null);
   const p = (async () => {
-    try {
-      const ab = await file.arrayBuffer();
-      const buf = await getDecodeCtx().decodeAudioData(ab);
-      buffers.set(mediaId, buf);
-      bus.emit('audio:decoded', { mediaId });
-      return buf;
-    } catch (e) {
-      console.warn('[mixer] brak dźwięku lub błąd dekodowania', mediaId, e?.message || e);
-      buffers.set(mediaId, null);
-      return null;
-    } finally { pending.delete(mediaId); }
+    let buf = null;
+    // 1) mediabunny + WebCodecs: czyta plik kawałkami (duże nagrania, MOV/MKV, PCM z kamer/OBS),
+    //    czasy próbek bezwzględne – tak samo jak klatki obrazu w frameSource.
+    try { buf = await decodeWithMediabunny(file); } catch (e) { console.warn('[mixer] mediabunny nie odczytał dźwięku', mediaId, e?.message || e); }
+    // 2) zapas: decodeAudioData całego pliku (tylko gdy plik zmieści się w pamięci).
+    if (!buf && file.size < WHOLE_FILE_LIMIT) {
+      try { buf = await getDecodeCtx().decodeAudioData(await file.arrayBuffer()); }
+      catch (e) { console.warn('[mixer] decodeAudioData nie odczytał dźwięku', mediaId, e?.message || e); }
+    }
+    pending.delete(mediaId);
+    buffers.set(mediaId, buf);
+    if (buf) bus.emit('audio:decoded', { mediaId });
+    else bus.emit('audio:decode-failed', { mediaId });
+    return buf;
   })();
   pending.set(mediaId, p);
   return p;
@@ -71,6 +131,8 @@ function audibleClips(project) {
       if (clip.type !== 'media' || !clip.mediaId) continue;
       const m = project.media.find(x => x.id === clip.mediaId);
       if (!mediaHasAudio(m)) continue;
+      // dźwięk tego obrazu leży osobno na ścieżce audio (połączony klip) – nie graj go drugi raz
+      if (track.kind === 'video' && clip.audio?.detached) continue;
       out.push({ track, clip });
     }
   }

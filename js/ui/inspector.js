@@ -41,7 +41,7 @@ function tabsFor(clip, track) {
   const media = E.mediaOf(store.project, clip);
   if (track.kind === 'audio') return ['audio'];
   const t = ['image', 'color', 'effects', 'transition'];
-  if (clip.type === 'media' && media?.kind === 'video' && media.hasAudio !== false) t.push('audio');
+  if (clip.type === 'media' && media?.kind === 'video' && media.hasAudio !== false && !clip.audio?.detached) t.push('audio');
   if (clip.type === 'template') t.push('template');
   return t;
 }

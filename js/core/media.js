@@ -28,6 +28,18 @@ function probe(url, kind) {
   });
 }
 
+/** Czy plik wideo ma ścieżkę audio (odczyt samego nagłówka przez mediabunny). undefined = nie wiadomo. */
+async function probeAudioTrack(file) {
+  try {
+    const MB = await import('../../vendor/mediabunny.min.mjs');
+    const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+    try {
+      const at = await input.getPrimaryAudioTrack();
+      return at ? { hasAudio: true, audioCodec: at.codec || null } : { hasAudio: false };
+    } finally { input.dispose?.(); }
+  } catch { return {}; }
+}
+
 export async function importFiles(fileList) {
   const added = [];
   for (const file of fileList) {
@@ -37,6 +49,7 @@ export async function importFiles(fileList) {
     files.set(id, { file, url });
     const meta = await probe(url, kind);
     const media = { id, name: file.name, kind, size: file.size, ...meta, hasAudio: kind !== 'image' };
+    if (kind === 'video') { const a = await probeAudioTrack(file); if (a.hasAudio === false) media.hasAudio = false; if (a.audioCodec) media.audioCodec = a.audioCodec; }
     store.update(p => p.media.push(media), 'import');
     bus.emit('media:added', { media }); added.push(media);
   }
