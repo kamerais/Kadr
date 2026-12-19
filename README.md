@@ -65,8 +65,16 @@ Instalatory budujemy ręcznie, tylko na żądanie – repozytorium nie używa Gi
 - `js/fx` – efekty, filtry, przejścia (GLSL)
 - `js/templates` – animowane szablony
 - `js/audio` – mikser i panel audio
-- `js/export` – eksport MP4 i presety platform
+- `js/export` – eksport MP4, presety platform, auto-reframe do pionu
+- `js/subs` – napisy z mowy (opcjonalne)
+- `js/proxy` – lżejsze kopie ciężkich plików do podglądu
 - `electron/` – powłoka desktopowa
 - `docs/` – kontrakty modułów i plan prac
 
-Biblioteka [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) w `vendor/`.
+Biblioteki w `vendor/`: [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) oraz [Transformers.js](https://github.com/huggingface/transformers.js) z ONNX Runtime Web (Apache-2.0 / MIT) do lokalnego rozpoznawania mowy.
+
+## Napisy z mowy (opcjonalne)
+
+Domyślnie wyłączone – zakładka **Napisy** w lewym panelu, przełącznik „Napisy w projekcie”. Silniki:
+- **Whisper large-v3 turbo** – lokalnie, na karcie graficznej (WebGPU). Przy pierwszym użyciu pobiera model (ok. 1,5 GB) z huggingface.co, potem działa bez internetu.
+- **ElevenLabs Scribe** – w chmurze, najdokładniejszy dla polskiego; wymaga klucza API (dźwięk jest wysyłany do ElevenLabs).

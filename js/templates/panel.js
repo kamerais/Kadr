@@ -30,12 +30,12 @@ export function addTemplateClip(templateId, { start = store.playhead, trackId = 
   const duration = tpl.defaultDuration;
   let id = null;
   store.update(p => {
-    const vids = p.tracks.filter(tr => tr.kind === 'video');
+    const vids = p.tracks.filter(tr => tr.kind === 'video' && tr.role !== 'subtitles'); // ścieżka napisów jest tylko na napisy
     let track = trackId ? p.tracks.find(tr => tr.id === trackId) : vids[0];
     const busy = tr => !tr || tr.locked || tr.clips.some(c => c.start < start + duration - 1e-6 && clipEnd(c) > start + 1e-6);
     if (busy(track)) {
       track = createTrack('video', `V${vids.length + 1}`);
-      const firstVid = p.tracks.findIndex(tr => tr.kind === 'video');
+      const firstVid = p.tracks.findIndex(tr => tr.kind === 'video' && tr.role !== 'subtitles');
       p.tracks.splice(Math.max(0, firstVid), 0, track);
     }
     const clip = createClip({ type: 'template', templateId, duration, start, params: templateDefaults(templateId), name: tpl.name });
@@ -76,7 +76,7 @@ export function renderTemplateLibrary(el) {
   const renderGrid = () => {
     grid.replaceChildren();
     for (const tpl of Object.values(TEMPLATES)) {
-      if (filter !== 'all' && tpl.category !== filter) continue;
+      if (tpl.hidden || (filter !== 'all' && tpl.category !== filter)) continue;
       const cv = h('canvas', { class: 'kt-thumb', width: PREVIEW_W, height: PREVIEW_H });
       const card = h('div', { class: 'kt-card', draggable: true, tabIndex: 0, title: `${tpl.name} – kliknij, aby dodać` },
         h('div', { class: 'kt-thumb-wrap' }, cv, h('span', { class: 'kt-dur' }, `${tpl.defaultDuration} s`)),

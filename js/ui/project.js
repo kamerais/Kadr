@@ -9,6 +9,7 @@ import { h, tryImport, debounce } from './util.js';
 import { icon } from './icons.js';
 import { modal, textInput, select, segmented, button, iconButton, toast } from './widgets.js';
 import { forgetThumbs } from './thumbs.js';
+import { idb } from '../core/db.js';
 
 export const CATEGORIES = ['Motoryzacja', 'Gaming', 'Vlog', 'Edukacja', 'Podcast', 'Tech', 'Inne'];
 export const FPS_LIST = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
@@ -174,25 +175,6 @@ export async function openProjectSettings() {
 // ---------------- IndexedDB: biblioteka projektów + pliki mediów ----------------
 // kv: ustawienia (np. ostatni projekt) · files: pliki mediów (klucz = media.id, wspólne dla projektów)
 // projects: {id, name, savedAt, width, height, fps, category, clips, mediaCount, duration, thumb, project}
-let dbP;
-function db() {
-  dbP ||= new Promise((res, rej) => {
-    const r = indexedDB.open('kadr', 2);
-    r.onupgradeneeded = () => {
-      const d = r.result;
-      for (const n of ['kv', 'files', 'projects']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n);
-    };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-  return dbP;
-}
-async function idb(storeName, mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const tx = d.transaction(storeName, mode); const s = tx.objectStore(storeName);
-    const req = fn(s); tx.oncomplete = () => res(req?.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
-  });
-}
 const MAX_FILE_CACHE = 1.5 * 1024 ** 3;
 async function cacheFile(media) {
   const f = mediaRegistry.file(media.id);
@@ -229,7 +211,7 @@ export async function autosaveNow() {
 }
 const autosaveSoon = debounce(autosaveNow, 1200);
 
-async function relinkFromCache(project) {
+export async function relinkFromCache(project) {
   let missing = 0;
   for (const m of project.media) {
     if (mediaRegistry.get(m.id)) continue;
@@ -291,6 +273,7 @@ export async function duplicateProjectById(id) {
 /** Usuwa projekt z biblioteki i pliki mediów, których nie używa już żaden inny projekt. */
 export async function deleteProjectById(id) {
   await idb('projects', 'readwrite', s => s.delete(id));
+  (await tryImport('./history.js'))?.deleteHistory?.(id);
   const rest = await listProjects();
   const used = new Set(rest.flatMap(r => r.project.media.map(m => m.id)));
   if (id !== store.project.id) for (const m of store.project.media) used.add(m.id);
@@ -299,12 +282,17 @@ export async function deleteProjectById(id) {
     const drop = (keys || []).filter(k => !used.has(k));
     if (drop.length) await idb('files', 'readwrite', s => { for (const k of drop) s.delete(k); });
   } catch (e) { console.warn('[Kadr] sprzątanie plików:', e.message); }
+  await (await tryImport('../proxy/proxy.js'))?.pruneProxies?.(used); // lżejsze kopie nieużywanych plików
   if (id === store.project.id) { persistCurrent = false; fileHandle = null; store.load(ensureProjectFields(createProject())); }
   bus.emit('projects:changed', { id });
 }
 
 export async function initPersistence() {
   bus.on('project:changed', ({ reason }) => { if (reason !== 'live') autosaveSoon(); });
+  // zapis od razu przy chowaniu/zamykaniu okna – nie czekamy na debounce
+  const flush = () => { autosaveNow(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  addEventListener('pagehide', flush);
   bus.on('media:added', ({ media }) => cacheFile(media));
   // migracja z wersji 0.1 (jeden autozapis w kv) do biblioteki projektów
   try {

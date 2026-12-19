@@ -14,7 +14,7 @@ import { toast } from './widgets.js';
  */
 export const PAGES = [
   { id: 'edit', label: 'Montaż', icon: 'film', desc: 'Pełny warsztat: media, oś czasu i inspektor',
-    left: ['media', 'templates', 'fx'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
+    left: ['media', 'templates', 'fx', 'subs'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
   { id: 'cut', label: 'Cięcie', icon: 'razor', desc: 'Szybkie cięcie – duży podgląd, media i oś czasu',
     left: ['media'], insp: false, inspTab: null, size: { left: 280, right: 330, tl: 280 } },
   { id: 'color', label: 'Kolor', icon: 'color', desc: 'Korekcja i looki z wektoroskopami na żywo',
@@ -24,7 +24,7 @@ export const PAGES = [
   { id: 'fx', label: 'Efekty', icon: 'sparkles', desc: 'Efekty, przejścia i klatki kluczowe',
     left: ['fx'], insp: true, inspTab: 'effects', size: { left: 320, right: 350, tl: 280 } },
   { id: 'graphics', label: 'Grafika', icon: 'template', desc: 'Animowane szablony, tytuły i B-roll',
-    left: ['templates', 'media'], insp: true, inspTab: 'template', size: { left: 320, right: 350, tl: 280 } },
+    left: ['templates', 'subs', 'media'], insp: true, inspTab: 'template', size: { left: 320, right: 350, tl: 280 } },
 ];
 export const pageById = id => PAGES.find(p => p.id === id) || PAGES[0];
 

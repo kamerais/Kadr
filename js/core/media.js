@@ -4,9 +4,14 @@ import { bus } from './bus.js';
 import { uid } from './ids.js';
 
 const files = new Map(); // mediaId -> {file, url}
+let previewResolver = null; // (mediaId) => url lekkiej kopii (proxy) albo null – ustawia js/proxy/proxy.js
 export const mediaRegistry = {
   get(id) { return files.get(id); },
   url(id) { return files.get(id)?.url; },
+  // Adres dla PODGLĄDU (pula <video>, miniatury): proxy, jeśli jest i włączone, inaczej oryginał.
+  // Eksport i dokładne klatki zawsze używają file()/url() – oryginału.
+  previewUrl(id) { const u = files.get(id)?.url; return (u && previewResolver?.(id)) || u; },
+  setPreviewResolver(fn) { previewResolver = fn; },
   file(id) { return files.get(id)?.file; },
   // Ponowne podpięcie pliku po wczytaniu projektu (dopasowanie po nazwie).
   relink(mediaId, file) { files.set(mediaId, { file, url: URL.createObjectURL(file) }); },

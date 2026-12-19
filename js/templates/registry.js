@@ -4,9 +4,10 @@
 import { DOC_TEMPLATES } from './t-document.js';
 import { SOCIAL_TEMPLATES } from './t-social.js';
 import { TEXT_TEMPLATES } from './t-text.js';
+import { SUBTITLE_TEMPLATES } from './t-subtitle.js';
 
 const ORDER = ['document-highlight', 'counter', 'subscribe', 'video-page', 'channel-badge', 'title', 'lower-third', 'quote', 'list', 'progress-bar', 'arrow-callout', 'map-pin'];
-const all = [...DOC_TEMPLATES, ...SOCIAL_TEMPLATES, ...TEXT_TEMPLATES].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
+const all = [...DOC_TEMPLATES, ...SOCIAL_TEMPLATES, ...TEXT_TEMPLATES, ...SUBTITLE_TEMPLATES].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
 
 /** Wrapper: uzupełnia brakujące parametry wartościami domyślnymi i izoluje stan kontekstu. */
 function wrap(tpl) {
@@ -28,7 +29,8 @@ function wrap(tpl) {
 export const TEMPLATES = {};
 for (const t of all) TEMPLATES[t.id] = wrap(t);
 
-export const TEMPLATE_CATEGORIES = [...new Set(all.map(t => t.category))];
+// hidden: szablony wewnętrzne (np. napisy) – nie pokazujemy ich w bibliotece
+export const TEMPLATE_CATEGORIES = [...new Set(all.filter(t => !t.hidden).map(t => t.category))];
 
 /** Domyślne wartości parametrów szablonu (nowy obiekt). */
 export function templateDefaults(id) {

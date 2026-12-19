@@ -16,6 +16,8 @@ import { openNewProjectDialog, openProjectSettings, saveProject, openProject, in
 import { PAGES, pageById, buildPageBar } from './pages.js';
 import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
+import { initHistory, openHistoryDialog } from './history.js';
+import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -41,6 +43,7 @@ export async function initUI({ caps = {} } = {}) {
   buildTopbar(document.getElementById('topbar'), caps);
   buildLeftPanel(document.getElementById('left-panel'));
   buildPageBar(document.getElementById('pagebar'), { onSwitch: switchPage, getPage: curPage, onExport: openExport });
+  initProxyUI();
   buildViewer();
   initGizmo();
   initTranscodeCheck();
@@ -52,6 +55,7 @@ export async function initUI({ caps = {} } = {}) {
   initFileDrop();
   initSnapshot();
   initHome();
+  tryImport('../subs/panel.js').then(m => m?.initSubtitles?.()); // napisy: domyślnie wyłączone, tylko porządkowanie danych
   addEventListener('keydown', e => {
     // Shift+1…6 – przełączanie stron (jak klawisze stron w dużych montażówkach)
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || document.querySelector('#modal-root .k-backdrop, .home:not([hidden])')) return;
@@ -68,6 +72,7 @@ export async function initUI({ caps = {} } = {}) {
   applyPageToInspector();
   await transportReady;
   await initPersistence();
+  initHistory();
   window.__kadrUI = { timeline, transport, switchPage };
   openHome(); // ekran projektów na starcie
 }
@@ -143,7 +148,8 @@ function buildTopbar(el, caps) {
       button('Projekty', () => openHome(), { variant: 'ghost', icon: 'grid', title: 'Wszystkie projekty' }),
       button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
-      button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' })),
+      button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
+      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' })),
     h('div.tb-divider'),
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
     h('div.tb-divider'),
@@ -173,6 +179,7 @@ const LEFT_TABS = {
   fx: { label: 'Efekty', icon: 'sparkles', mount: pane => mountExternal(pane, '../fx/panels.js', 'renderFxLibrary') },
   scopes: { label: 'Wektoroskopy', icon: 'scope', mount: pane => mountExternal(pane, './scopes.js', 'renderScopes') },
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
+  subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;
@@ -188,7 +195,7 @@ function buildLeftPanel(el) {
   };
   for (const id of ids) {
     const t = LEFT_TABS[id];
-    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id } }, icon(t.icon, 15), h('span', t.label));
+    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id }, title: t.label }, icon(t.icon, 15), h('span', t.label));
     b.addEventListener('click', () => show(id));
     bar.append(b);
   }
@@ -221,7 +228,7 @@ function buildViewer() {
     zoomLabel.textContent = Math.round(s * 100 * (devicePixelRatio || 1)) + '%';
   };
   const zoomLabel = h('span.viewer-zoom');
-  stage.append(zoomLabel);
+  stage.append(zoomLabel, proxyViewerBadge());
   new ResizeObserver(fit).observe(stage);
   const updEmpty = () => { emptyEl.hidden = store.project.tracks.some(t => t.clips.length); };
   bus.on('project:changed', rafBatch(() => { fit(); updEmpty(); }));
@@ -248,7 +255,7 @@ function buildTransport(el) {
       playB,
       iconButton('frameFwd', () => transport.step(1), { title: 'Klatka naprzód (→)' }),
       iconButton('toEnd', () => transport.toEnd(), { title: 'Na koniec (End)' })),
-    h('div.tr-right', meter, loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
+    h('div.tr-right', meter, proxyToggle(), loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
   const upd = () => {
     tc.textContent = timecode(store.playhead, fps());
     dur.textContent = '/ ' + timecode(projectDuration(store.project), fps());
@@ -294,7 +301,7 @@ function buildStatusbar(el) {
   const left = h('div.sb-item.sb-proj');
   const engine = h('div.sb-item', { title: 'Silnik podglądu' });
   const sel = h('div.sb-item.sb-sel');
-  const save = h('div.sb-item.sb-save');
+  const save = h('button.sb-item.sb-save', { type: 'button', title: 'Historia wersji projektu', on: { click: () => openHistoryDialog() } });
   el.replaceChildren(left, h('div.sb-sep'), engine, h('div.sb-sep'), sel, h('div.sb-spacer'), save);
   engine.replaceChildren(h('i.sb-dot', { class: transport.hasEngine ? 'ok' : 'warn' }), transport.hasEngine ? 'Podgląd GPU' : 'Podgląd: moduł w budowie');
   const upd = () => {

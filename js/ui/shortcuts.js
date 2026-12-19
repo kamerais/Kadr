@@ -9,7 +9,7 @@ import { duplicateClips } from './edit.js';
 export const SHORTCUTS = [
   ['Spacja', 'Odtwórz / pauza'], ['J / K / L', 'Wstecz / stop / naprzód'], ['← / →', 'Klatka wstecz / naprzód (Shift: 10 klatek)'],
   ['Home / End', 'Początek / koniec'], ['S', 'Podziel w głowicy'], ['Delete', 'Usuń (Shift: zamknij lukę)'],
-  ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y', 'Cofnij / ponów'], ['Ctrl+S', 'Zapisz projekt'], ['Ctrl+O', 'Otwórz projekt'], ['Ctrl+D', 'Duplikuj'],
+  ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y', 'Cofnij / ponów'], ['Ctrl+S', 'Zapisz projekt'], ['Ctrl+Alt+S', 'Zapisz wersję w historii'], ['Ctrl+O', 'Otwórz projekt'], ['Ctrl+D', 'Duplikuj'],
   ['Ctrl+A', 'Zaznacz wszystko'], ['M', 'Dodaj znacznik'], ['+ / -', 'Przybliż / oddal oś'], ['Shift+Z', 'Dopasuj oś'],
   ['V / C', 'Narzędzie zaznaczania / żyletka'], ['N', 'Przyciąganie'], ['Shift+1 … Shift+6', 'Strony: Montaż, Cięcie, Kolor, Audio, Efekty, Grafika'], ['Esc', 'Anuluj przeciąganie / odznacz'],
 ];
@@ -27,6 +27,7 @@ function onKey(e) {
     const kl = k.toLowerCase();
     if (kl === 'z' && !e.shiftKey) { store.undo(); prune(); return done(); }
     if ((kl === 'z' && e.shiftKey) || kl === 'y') { store.redo(); prune(); return done(); }
+    if (kl === 's' && e.altKey) { import('./history.js').then(m => m.saveVersion({ label: 'Wersja ręczna', force: true })).then(v => v && import('./widgets.js').then(w => w.toast('Zapisano wersję w historii', { kind: 'ok' }))); return done(); }
     if (kl === 's') { saveProject({ saveAs: e.shiftKey }); return done(); }
     if (kl === 'o') { openProject(); return done(); }
     if (kl === 'd') { duplicateClips(); return done(); }

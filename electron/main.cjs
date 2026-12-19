@@ -34,6 +34,7 @@ function serveApp() {
     const res = await net.fetch(pathToFileURL(file).toString());
     const headers = new Headers(res.headers);
     if (file.endsWith('.js') || file.endsWith('.mjs')) headers.set('Content-Type', 'text/javascript');
+    else if (file.endsWith('.wasm')) headers.set('Content-Type', 'application/wasm'); // ONNX Runtime (napisy z mowy)
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
     return new Response(res.body, { status: res.status, headers });
@@ -51,6 +52,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
       backgroundThrottling: false, // eksport nie zwalnia, gdy okno jest w tle
+      enableBlinkFeatures: 'FaceDetector', // FaceDetector (Windows: FaceAnalysis) – auto-reframe przy eksporcie do pionu
     },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
