@@ -11,8 +11,9 @@ import * as E from './edit.js';
 import { usesMedia } from '../core/compound.js';
 import { ensureToolsCss } from '../tools/css.js';
 import { decorateMediaThumb, proxyMenuItems, proxyToolbarButton } from '../proxy/ui.js';
+import { binBar, searchRow, filterMedia, orgSignature, mediaOrgSignature, ratingStars, tagChips, orgMenuItems, setRating, selectedOr, picked } from './mediaorg.js';
 
-let root, grid, relinkBar, filter = 'all', sig = '';
+let root, grid, relinkBar, orgBox, filter = 'all', sig = '';
 const fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,audio/*,image/*', style: { display: 'none' } });
 
 export function openImport() { fileInput.click(); }
@@ -38,8 +39,16 @@ export function renderMediaPanel(el) {
       { value: 'audio', icon: 'music', title: 'Audio' }, { value: 'image', icon: 'image', title: 'Obrazy' }] }));
   ensureToolsCss();
   relinkBar = h('div.media-relink-bar', { hidden: true });
-  el.replaceChildren(head, relinkBar, h('div.panel-scroll', grid), fileInput);
+  orgBox = h('div.mo-box');
+  el.replaceChildren(head, relinkBar, orgBox, h('div.panel-scroll', grid), fileInput);
   sig = ''; refresh();
+}
+const orgChanged = (full = true) => { if (full) sig = ''; refresh(); };
+document.addEventListener('kadr:media-org', () => root?.isConnected && (sig = '', refresh()));
+function renderOrg() {
+  const focused = orgBox.contains(document.activeElement) && document.activeElement.classList.contains('mo-search');
+  if (focused) { orgBox.firstChild?.replaceWith(binBar(orgChanged)); return; }
+  orgBox.replaceChildren(binBar(orgChanged), searchRow(orgChanged));
 }
 bus.on('project:changed', () => root?.isConnected && refresh());
 bus.on('media:added', () => root?.isConnected && refresh());
@@ -47,17 +56,19 @@ bus.on('media:added', () => root?.isConnected && refresh());
 function used(mediaId) { return usesMedia(store.project, mediaId); }
 
 function refresh() {
-  const media = store.project.media.filter(m => filter === 'all' || m.kind === filter);
-  const s = filter + '|' + media.map(m => m.id + (mediaRegistry.get(m.id) ? '' : '!') + (used(m.id) ? 'u' : '')).join(',');
+  for (const id of [...picked]) if (!store.project.media.some(m => m.id === id)) picked.delete(id);
+  const media = filterMedia(store.project.media.filter(m => filter === 'all' || m.kind === filter));
+  const s = filter + '|' + orgSignature() + '|' + store.project.media.map(m => m.id + mediaOrgSignature(m)).join(',') + '|' + media.map(m => m.id + (mediaRegistry.get(m.id) ? '' : '!') + (used(m.id) ? 'u' : '') + (picked.has(m.id) ? 'p' : '')).join(',');
   if (s === sig) return; sig = s;
   updateRelinkBar();
+  renderOrg();
   if (!store.project.media.length) {
     grid.replaceChildren(h('div.media-empty', { on: { click: openImport } },
       h('div.media-empty-ic', icon('import', 26)),
       h('strong', 'Upuść tutaj pliki'), h('span', 'wideo, audio lub obrazy – albo kliknij, aby wybrać')));
     return;
   }
-  if (!media.length) { grid.replaceChildren(h('div.muted.pad', 'Brak plików tego typu.')); return; }
+  if (!media.length) { grid.replaceChildren(h('div.muted.pad', 'Brak plików spełniających filtr.')); return; }
   grid.replaceChildren(...media.map(card));
 }
 
@@ -74,7 +85,8 @@ function card(m) {
   decorateMediaThumb(m, thumb);
   const el = h('div.media-card', { draggable: !missing, tabindex: 0, title: m.name + (missing ? ' (brak pliku – kliknij, aby wskazać)' : '\nPrzeciągnij na oś czasu lub kliknij dwukrotnie') },
     thumb,
-    h('div.media-name', m.name), h('div.media-meta', meta));
+    h('div.media-name', m.name), h('div.media-meta', meta), h('div.mo-card-foot', ratingStars(m), tagChips(m)));
+  if (picked.has(m.id)) el.classList.add('picked');
   el.addEventListener('dragstart', e => {
     e.dataTransfer.setData('application/x-kadr-media', m.id);
     e.dataTransfer.setData('text/plain', m.name);
@@ -84,13 +96,21 @@ function card(m) {
   });
   el.addEventListener('dragend', () => { dragState.payload = null; el.classList.remove('dragging'); });
   el.addEventListener('dblclick', () => { if (!missing) E.addMediaClip(m.id, store.playhead); });
-  el.addEventListener('keydown', e => { if (e.key === 'Enter' && !missing) E.addMediaClip(m.id, store.playhead); });
-  el.addEventListener('click', () => { if (missing) relink(m); });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !missing) E.addMediaClip(m.id, store.playhead);
+    if (/^[0-5]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); setRating(selectedOr(m.id), +e.key); }
+  });
+  el.addEventListener('click', e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.id); sig = ''; refresh(); return; }
+    if (picked.size) { picked.clear(); sig = ''; refresh(); }
+    if (missing) relink(m);
+  });
   el.addEventListener('contextmenu', e => {
     e.preventDefault();
     contextMenu(e.clientX, e.clientY, [
       { label: 'Wstaw w głowicy', icon: 'plus', disabled: missing, onClick: () => E.addMediaClip(m.id, store.playhead) },
       { label: 'Wskaż plik ponownie…', icon: 'link', onClick: () => relink(m) },
+      '-', ...orgMenuItems(m),
       ...(m.kind === 'video' ? ['-', ...proxyMenuItems(m, missing)] : []),
       '-',
       { label: 'Usuń z biblioteki', icon: 'trash', danger: true, onClick: () => removeMedia(m) },

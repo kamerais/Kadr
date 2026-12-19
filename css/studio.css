@@ -24,3 +24,29 @@
 .vo-tag { position: absolute; top: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,.6); color: #fff; }
 .vo-tag.before { left: 8px; }
 .vo-tag.after { right: 8px; color: var(--accent); }
+
+/* ───────── kosze, tagi, oceny (panel mediów) ───────── */
+.mo-box { flex: none; border-bottom: 1px solid var(--line); padding: 7px 10px 8px; display: flex; flex-direction: column; gap: 7px; }
+.mo-bins { display: flex; flex-wrap: wrap; gap: 5px; }
+.mo-bin { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-1); font: 500 11.5px var(--font); cursor: pointer; max-width: 160px; }
+.mo-bin span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-bin em { font-style: normal; font-size: 10px; color: var(--text-2); }
+.mo-bin:hover { background: var(--bg-3); color: var(--text-0); }
+.mo-bin.on { border-color: var(--accent); color: var(--text-0); background: color-mix(in srgb, var(--accent) 14%, var(--bg-2)); }
+.mo-bin.drop { border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 20%, var(--bg-2)); }
+.mo-bin.add { border-style: dashed; color: var(--text-2); }
+.mo-search-row { display: flex; align-items: center; gap: 6px; position: relative; }
+.mo-search-ic { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-2); display: flex; pointer-events: none; }
+.mo-search { flex: 1; min-width: 0; height: 26px; padding: 0 8px 0 26px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-0); color: var(--text-0); font: 12px var(--font); }
+.mo-search:focus { outline: none; border-color: var(--accent); }
+.mo-minrate { display: flex; }
+.mo-minrate button, .mo-stars button { border: 0; background: none; padding: 1px; cursor: pointer; color: var(--text-2); display: flex; }
+.mo-minrate button.on, .mo-stars button.on { color: var(--warn); }
+.mo-minrate button:hover, .mo-stars button:hover { color: var(--text-0); }
+.mo-card-foot { display: flex; align-items: center; gap: 4px; padding: 3px 2px 0; min-height: 15px; flex-wrap: wrap; }
+.mo-stars { display: flex; opacity: .35; transition: opacity .12s; }
+.mo-stars.rated, .media-card:hover .mo-stars { opacity: 1; }
+.mo-tags { display: flex; gap: 3px; flex-wrap: wrap; min-width: 0; }
+.mo-tag { font-size: 9.5px; padding: 0 5px; border-radius: 7px; background: color-mix(in srgb, var(--accent-3) 22%, var(--bg-3)); color: var(--text-0); cursor: pointer; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
+.mo-tag.more { background: var(--bg-3); color: var(--text-2); cursor: default; }
+.media-card.picked { border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 10%, var(--bg-2)); }
