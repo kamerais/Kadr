@@ -147,3 +147,11 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 ### Klucze animacji (0.4)
 - Ścieżki kluczy: `transform.x|y|scale|rotation|opacity`, `audio.gainDb`, `audio.pan`, `speed`. `ease` klucza opisuje dojście DO niego od poprzedniego (`hold` = skok na końcu odcinka). `EASE` eksportowane z `js/core/model.js`.
 - Oś czasu: klucze zaznaczonego klipu na pasku u dołu klipu – przeciąganie przesuwa wszystkie klucze w tym czasie (przyciąganie do głowicy, Shift = bez), prawy klik = menu dojścia / usuwanie (usunięcie ostatniego klucza zostawia wartość stałą).
+
+## Moduły 0.4 (studio)
+### Nakładki podglądu – `js/viewer/overlays.js`, `css/studio.css`
+- Elementy z klasą `.viewer-fit` w `#viewer-stage` są wymiarowane razem z podglądem (`fit()` w `app.js`).
+- Strefy bezpieczne: `setSafeMode('off'|'tv'|<id presetu z polem safe>)` – dla projektu poziomego rysuje ramkę 9:16 ze strefami interfejsu.
+- Przed / po: `toggleCompare(on)`; `render.js → setPreviewCompare(canvas|null, {only})` rysuje tę samą klatkę bez `color`, `effects` i ich klatek kluczowych drugim kompozytorem (tylko podgląd, eksport bez zmian). localStorage `kadr.viewer.v1`.
+### Efekty retro – kategoria `retro` w `EFFECT_CATEGORIES`
+`ziarno`, `aberracja`, `vhs`, `glitch` oraz `tasma-8mm`, `crt`, `rgb-drgania`, `przeciek-swiatla`, `kompresja`; looki `kino-8mm`, `stary-telewizor`, `glitch-art`.

@@ -1,0 +1,26 @@
+/* Kadr 0.4 – nakładki podglądu (strefy bezpieczne, przed/po), nagrywanie, biblioteka dźwięków, organizacja mediów. */
+
+/* ───────── strefy bezpieczne ───────── */
+.vo-safe { position: absolute; pointer-events: none; z-index: 3; }
+.vo-safe.platform { overflow: hidden; }
+.vo-dim { position: absolute; top: 0; bottom: 0; background: rgba(5,6,8,.62); }
+.vo-dim.h { left: 0; right: 0; top: auto; bottom: auto; }
+.vo-crop { position: absolute; box-shadow: 0 0 0 1px rgba(255,255,255,.55); }
+.vo-zone { position: absolute; background: repeating-linear-gradient(135deg, rgba(255,84,112,.24) 0 6px, rgba(255,84,112,.1) 6px 12px); }
+.vo-zone-label { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); font-size: 10px; font-weight: 600; color: #fff; padding: 1px 5px; border-radius: 3px; background: rgba(0,0,0,.55); white-space: nowrap; }
+.vo-zone.right .vo-zone-label { left: auto; right: 4px; top: 8px; transform: none; writing-mode: vertical-rl; padding: 5px 1px; }
+.vo-zone.left .vo-zone-label { display: none; }
+.vo-ui-col { position: absolute; display: flex; flex-direction: column; gap: 14%; align-items: center; }
+.vo-ui-col i { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; background: rgba(255,255,255,.35); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.vo-safe-box { position: absolute; border: 1px dashed rgba(62,199,184,.85); }
+.vo-safe-box-label { position: absolute; left: 4px; top: 4px; font-size: 9.5px; font-weight: 600; color: var(--accent-2); padding: 1px 4px; border-radius: 3px; background: rgba(0,0,0,.55); }
+
+/* ───────── przed / po ───────── */
+.vo-compare { position: absolute; pointer-events: none; z-index: 2; background: #000; }
+.vo-divider { position: absolute; pointer-events: none; z-index: 6; --split: 50%; }
+.vo-line { position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px; margin-left: -1px; background: rgba(255,255,255,.9); box-shadow: 0 0 6px rgba(0,0,0,.6); }
+.vo-handle { position: absolute; top: 50%; left: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #fff; box-shadow: var(--shadow); pointer-events: auto; cursor: ew-resize; display: grid; place-items: center; }
+.vo-grip { width: 10px; height: 10px; border-left: 2px solid #333; border-right: 2px solid #333; }
+.vo-tag { position: absolute; top: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,.6); color: #fff; }
+.vo-tag.before { left: 8px; }
+.vo-tag.after { right: 8px; color: var(--accent); }

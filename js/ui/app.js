@@ -18,6 +18,7 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
+import { initViewerOverlays, safeButton, compareButton } from '../viewer/overlays.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -205,27 +206,25 @@ function buildLeftPanel(el) {
 }
 
 // ---------------- podgląd ----------------
-let stage, canvas, safeEl, emptyEl, frameEl;
+let stage, canvas, emptyEl, frameEl;
 function buildViewer() {
   stage = document.getElementById('viewer-stage');
   canvas = document.getElementById('preview-canvas');
   frameEl = h('div.viewer-frame');
-  safeEl = h('div.safe-overlay', { hidden: !layout.safe },
-    h('div.safe-action'), h('div.safe-title'), h('div.safe-cross'),
-    h('span.safe-label.a', 'Bezpieczny obszar akcji 93%'), h('span.safe-label.t', 'Tytuły 90%'));
   emptyEl = h('div.viewer-empty',
     h('div.viewer-empty-ic', icon('logo', 34)),
     h('strong', 'Zacznij od materiału'),
     h('span', 'Zaimportuj wideo, audio lub obrazy i przeciągnij je na oś czasu.'),
     button('Importuj media', openImport, { variant: 'primary', icon: 'import' }));
-  stage.append(frameEl, safeEl, emptyEl);
+  stage.append(frameEl, emptyEl);
+  initViewerOverlays(stage, { legacySafe: layout.safe });
   const fit = () => {
     const p = store.project, r = stage.getBoundingClientRect();
     const pad = 18, aw = Math.max(10, r.width - pad * 2), ah = Math.max(10, r.height - pad * 2);
     const s = Math.min(aw / p.width, ah / p.height);
     const w = Math.floor(p.width * s), hh = Math.floor(p.height * s);
     const l = Math.round((r.width - w) / 2), t = Math.round((r.height - hh) / 2);
-    for (const el of [canvas, safeEl, frameEl]) Object.assign(el.style, { width: w + 'px', height: hh + 'px', left: l + 'px', top: t + 'px' });
+    for (const el of [canvas, frameEl, ...stage.querySelectorAll('.viewer-fit')]) Object.assign(el.style, { width: w + 'px', height: hh + 'px', left: l + 'px', top: t + 'px' });
     zoomLabel.textContent = Math.round(s * 100 * (devicePixelRatio || 1)) + '%';
   };
   const zoomLabel = h('span.viewer-zoom');
@@ -235,7 +234,6 @@ function buildViewer() {
   bus.on('project:changed', rafBatch(() => { fit(); updEmpty(); }));
   fit(); updEmpty();
 }
-function setSafe(on) { layout.safe = on; saveLayout(); safeEl.hidden = !on; }
 
 // ---------------- transport ----------------
 function buildTransport(el) {
@@ -245,8 +243,6 @@ function buildTransport(el) {
   const playB = iconButton('play', () => transport.toggle(), { title: 'Odtwórz / pauza (Spacja)', size: 20, cls: 'tr-play' });
   const loopB = iconButton('loop', () => { transport.setLoop(!store.loop); loopB.setActive(store.loop); }, { title: 'Pętla' });
   loopB.setActive(!!store.loop);
-  const safeB = iconButton('safe', () => { setSafe(!layout.safe); safeB.setActive(layout.safe); }, { title: 'Bezpieczny obszar kadru' });
-  safeB.setActive(layout.safe);
   const meter = h('div.tr-meter', { title: 'Poziom dźwięku' }, h('i.l'), h('i.r'));
   el.replaceChildren(
     h('div.tr-left', tc, dur),
@@ -256,7 +252,7 @@ function buildTransport(el) {
       playB,
       iconButton('frameFwd', () => transport.step(1), { title: 'Klatka naprzód (→)' }),
       iconButton('toEnd', () => transport.toEnd(), { title: 'Na koniec (End)' })),
-    h('div.tr-right', meter, proxyToggle(), loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
+    h('div.tr-right', meter, proxyToggle(), loopB, compareButton(), safeButton(), iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
   const upd = () => {
     tc.textContent = timecode(store.playhead, fps());
     dur.textContent = '/ ' + timecode(projectDuration(store.project), fps());
