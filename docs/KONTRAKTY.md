@@ -18,7 +18,8 @@ Teksty interfejsu po polsku.
   Ścieżki: kolejność w `project.tracks` = kolejność na ekranie od góry; wideo wyżej = na wierzchu.
   Klip: `{id, type:'media'|'template', mediaId, templateId, params, start, in, duration, speed, name, transform{x,y,scale,rotation,opacity}, color{...}, effects[{id,type,enabled,params}], transitionIn{type,duration}|null, keyframes{path:[{t,v,ease}]}, audio{gainDb,pan,fadeIn,fadeOut,eq{low,mid,high},compressor,mute}}`.
   transform.x/y w pikselach projektu względem środka; scale 1 = dopasowanie (contain) do kadru.
-  Klip wideo z dźwiękiem leży na ścieżce wideo; jego dźwięk gra mixer (parametry z `clip.audio`). Klipy na ścieżkach audio – tylko dźwięk.
+  Film z dźwiękiem wstawiany na oś (`addMediaClip`) daje DWA klipy: obraz na ścieżce wideo i dźwięk (ten sam `mediaId`) na ścieżce audio, połączone polem `link` (wspólne id). Obraz ma wtedy `audio.detached = true` – mikser go pomija, dźwięk gra klip audio. Połączone klipy zaznaczają się, przesuwają, przycinają, tną i usuwają razem (Alt = tylko jeden). Menu klipu: „Odłącz obraz od dźwięku” / „Połącz” / „Wyodrębnij dźwięk” (dla starszych klipów, które grają dźwięk z obrazu). Klip wideo bez `audio.detached` (starsze projekty) nadal gra własny dźwięk. Klipy na ścieżkach audio – tylko dźwięk.
+  Dekodowanie dźwięku (`decodeMedia`): najpierw mediabunny `AudioBufferSink` (strumieniowo – duże pliki, MOV/MKV, PCM; czasy bezwzględne jak klatki obrazu, wielokanałowy → stereo), zapasowo `decodeAudioData` dla plików < 1,5 GB. Przy błędzie zdarzenie `audio:decode-failed {mediaId}`.
 - `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList)`.
 - `js/ai/director.js` – zarezerwowane miejsce na reżysera AI (format planu w komentarzu).
 

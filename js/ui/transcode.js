@@ -55,7 +55,18 @@ export async function analyze(m) {
       const buf = mixer?.decodeMedia ? await mixer.decodeMedia(m.id) : null;
       r.audioOk = !!buf;
     }
-    if (!at && m.hasAudio !== false) { const mm = store.project.media.find(x => x.id === m.id); if (mm) { mm.hasAudio = false; bus.emit('project:changed', { reason: 'probe' }); } }
+    if (!at && m.hasAudio !== false) {
+      const mm = store.project.media.find(x => x.id === m.id);
+      if (mm) {
+        mm.hasAudio = false;
+        // plik jednak bez dźwięku – usuń puste klipy audio dodane razem z obrazem
+        for (const tr of store.project.tracks) {
+          if (tr.kind === 'audio') tr.clips = tr.clips.filter(c => c.mediaId !== m.id);
+          else for (const c of tr.clips) if (c.mediaId === m.id) { delete c.link; if (c.audio) c.audio.detached = false; }
+        }
+        bus.emit('project:changed', { reason: 'probe' });
+      }
+    }
     if (!vt) r.problems.push('Nie znaleziono ścieżki obrazu, którą Kadr umie odczytać.');
     else if (!r.videoOk) r.problems.push(`Obraz w kodeku ${r.videoCodec || 'nieznanym'} nie jest obsługiwany przez dekoder przeglądarki – podgląd i eksport mogą nie działać.`);
     if (!at) r.problems.push('Film nie ma przypisanej ścieżki audio (albo jest w formacie, którego Kadr nie widzi).');

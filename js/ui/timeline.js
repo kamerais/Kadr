@@ -409,7 +409,7 @@ function drawClip(c, r, x0, x1, selected) {
     drawFilmstrip(c, media, x0, cx0, cx1, bodyY, bodyH);
   }
   if (r.track.kind === 'audio' || (media?.kind === 'audio')) drawWave(c, x0, cx0, cx1, bodyY + 1, bodyH - 3, shade(base, .5), 1);
-  else if (media?.kind === 'video' && media.hasAudio && bodyH > 30) {
+  else if (media?.kind === 'video' && media.hasAudio !== false && !c.audio?.detached && bodyH > 30) {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(cx0, y + hh - 11, cx1 - cx0, 11);
     drawWave(c, x0, cx0, cx1, y + hh - 11, 10, 'rgba(160,230,220,.55)', 1);
   }
@@ -616,19 +616,28 @@ function onDown(e) {
     }
     selectedMarker = null;
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    // Alt = tylko ten klip, bez połączonego obrazu/dźwięku
+    const group = e.altKey ? [c.id] : E.withLinked(store.project, [c.id]);
     let selIds = store.selection;
     if (multi) {
-      selIds = selIds.includes(c.id) ? selIds.filter(i => i !== c.id) : [...selIds, c.id];
+      selIds = selIds.includes(c.id) ? selIds.filter(i => !group.includes(i)) : [...new Set([...selIds, ...group])];
       store.select(selIds);
       if (!selIds.includes(c.id)) { drag = null; return; }
-    } else if (!selIds.includes(c.id) || hit.edge) { selIds = [c.id]; store.select(selIds); }
+    } else if (!selIds.includes(c.id) || hit.edge) { selIds = group; store.select(selIds); }
     if (locked) { drag = null; return; }
     if (hit.edge) {
-      drag = { type: 'trim', edge: hit.edge, id: c.id, x0: x, orig: JSON.parse(JSON.stringify(c)), started: false, targets: snapTargets([c.id]),
-        prevEnd: neighbor(hit.row.track, c, -1), nextStart: neighbor(hit.row.track, c, 1) };
+      // połączone klipy z wyrównaną krawędzią przycinają się razem (Alt = tylko ten)
+      const partners = e.altKey ? [] : E.linkedOf(store.project, c).filter(o => {
+        const f = store.findClip(o.id); if (!f || f.track.locked) return false;
+        return hit.edge === 'l' ? Math.abs(o.start - c.start) < 1e-3 : Math.abs(clipEnd(o) - clipEnd(c)) < 1e-3;
+      }).map(o => { const tr = store.findClip(o.id).track; return { id: o.id, orig: JSON.parse(JSON.stringify(o)), prevEnd: neighbor(tr, o, -1), nextStart: neighbor(tr, o, 1) }; });
+      if (partners.length) store.select([c.id, ...partners.map(o => o.id)]);
+      const ids = [c.id, ...partners.map(o => o.id)];
+      drag = { type: 'trim', edge: hit.edge, id: c.id, x0: x, orig: JSON.parse(JSON.stringify(c)), started: false, targets: snapTargets(ids), partners,
+        prevEnd: Math.max(neighbor(hit.row.track, c, -1), ...partners.map(o => o.prevEnd)), nextStart: Math.min(neighbor(hit.row.track, c, 1), ...partners.map(o => o.nextStart)) };
     } else {
       const items = selIds.map(id => { const f = store.findClip(id); return f && !f.track.locked ? { id, start: f.clip.start, dur: f.clip.duration, ti: store.project.tracks.indexOf(f.track) } : null; }).filter(Boolean);
-      drag = { type: 'move', id: c.id, x0: x, y0: y, items, row0: hit.row.i, dRow: 0, started: false, targets: snapTargets(items.map(i => i.id)), click: !multi && store.selection.length > 1 };
+      drag = { type: 'move', id: c.id, x0: x, y0: y, items, row0: hit.row.i, dRow: 0, started: false, targets: snapTargets(items.map(i => i.id)), group, click: !multi && store.selection.length > group.length };
     }
     return;
   }
@@ -677,7 +686,7 @@ function onMove(e) {
       const ta = x2t(Math.min(drag.x0, x)), tb = x2t(Math.max(drag.x0, x)), ya = Math.min(drag.y0, y), yb = Math.max(drag.y0, y);
       const ids = new Set(drag.base);
       for (const r of rows()) if (r.y + r.h > ya && r.y < yb) for (const c of r.track.clips) if (clipEnd(c) > ta && c.start < tb) ids.add(c.id);
-      const arr = [...ids];
+      const arr = e.altKey ? [...ids] : E.withLinked(store.project, [...ids]);
       if (arr.join() !== store.selection.join()) store.select(arr);
       schedule(); break;
     }
@@ -714,25 +723,32 @@ function trimMove(x, fps) {
     let ns = o.start + dt;
     const s = bestSnap([ns], drag.targets); if (s) { ns = s.t; snapLine = s.t; }
     ns = qf(ns);
-    const srcBound = isFinite(maxSrc) ? o.start - o.in / speed : -Infinity;
-    const minStart = Math.max(drag.prevEnd, srcBound, 0);
+    const srcBound = (oc, ms) => isFinite(ms) ? oc.start - oc.in / (oc.speed || 1) : -Infinity;
+    let minStart = Math.max(drag.prevEnd, srcBound(o, maxSrc), 0);
+    for (const q of drag.partners) minStart = Math.max(minStart, srcBound(q.orig, E.maxSourceDur(store.project, q.orig)));
     ns = clamp(ns, minStart, clipEnd(o) - fd);
     store.live(p => {
-      const c = store.findClip(drag.id)?.clip; if (!c) return;
-      Object.assign(c, { start: o.start, in: o.in, duration: o.duration, keyframes: JSON.parse(JSON.stringify(o.keyframes || {})) });
-      if (o.transitionIn) c.transitionIn = { ...o.transitionIn };
-      E.trimHead(c, ns - o.start);
-      if (!isFinite(maxSrc)) c.in = Math.max(0, c.in);
+      for (const [cid, oc] of [[drag.id, o], ...drag.partners.map(q => [q.id, q.orig])]) {
+        const c = store.findClip(cid)?.clip; if (!c) continue;
+        Object.assign(c, { start: oc.start, in: oc.in, duration: oc.duration, keyframes: JSON.parse(JSON.stringify(oc.keyframes || {})) });
+        if (oc.transitionIn) c.transitionIn = { ...oc.transitionIn };
+        E.trimHead(c, ns - oc.start);
+        if (!isFinite(E.maxSourceDur(p, oc))) c.in = Math.max(0, c.in);
+      }
     });
   } else {
     let ne = clipEnd(o) + dt;
     const s = bestSnap([ne], drag.targets); if (s) { ne = s.t; snapLine = s.t; }
     ne = qf(ne);
-    ne = clamp(ne, o.start + fd, Math.min(drag.nextStart, o.start + maxSrc));
+    let maxEnd = Math.min(drag.nextStart, o.start + maxSrc);
+    for (const q of drag.partners) maxEnd = Math.min(maxEnd, q.orig.start + E.maxSourceDur(store.project, q.orig));
+    ne = clamp(ne, o.start + fd, maxEnd);
     store.live(p => {
-      const c = store.findClip(drag.id)?.clip; if (!c) return;
-      c.duration = ne - o.start;
-      if (c.transitionIn) c.transitionIn.duration = Math.min(o.transitionIn?.duration || 0, c.duration);
+      for (const [cid, oc] of [[drag.id, o], ...drag.partners.map(q => [q.id, q.orig])]) {
+        const c = store.findClip(cid)?.clip; if (!c) continue;
+        c.duration = Math.max(fd, ne - oc.start);
+        if (c.transitionIn) c.transitionIn.duration = Math.min(oc.transitionIn?.duration || 0, c.duration);
+      }
     });
   }
 }
@@ -754,8 +770,11 @@ function moveMove(x, y) {
   const tracks = store.project.tracks;
   const r = rowAtY(clamp(y, RULER_H, RULER_H + tracksHeight() - view.scrollY - 1));
   let dRow = r ? r.i - drag.row0 : drag.dRow;
-  const valid = d => drag.items.every(it => { const src = drag.origKinds?.[it.id]; const tt = tracks[it.ti + d]; return tt && !tt.locked && tt.kind === src; });
   drag.origKinds ||= Object.fromEntries(drag.items.map(it => [it.id, tracks[it.ti].kind]));
+  // Zmiana ścieżki dotyczy klipów rodzaju chwyconego (obraz/dźwięk); połączeni partnerzy drugiego rodzaju zostają na swojej.
+  const grabKind = tracks[drag.items.find(it => it.id === drag.id)?.ti]?.kind;
+  const rowShift = (it, d) => drag.origKinds[it.id] === grabKind ? d : 0;
+  const valid = d => drag.items.every(it => { const src = drag.origKinds[it.id]; const tt = tracks[it.ti + rowShift(it, d)]; return tt && !tt.locked && tt.kind === src; });
   if (!valid(dRow)) dRow = valid(drag.dRow) ? drag.dRow : 0;
   drag.dRow = dRow;
   const fps = store.project.fps || 30;
@@ -763,7 +782,7 @@ function moveMove(x, y) {
     for (const it of drag.items) {
       const f = store.findClip(it.id); if (!f) continue;
       f.clip.start = Math.max(0, Math.round((it.start + dt) * fps) / fps);
-      const target = p.tracks[it.ti + dRow];
+      const target = p.tracks[it.ti + rowShift(it, dRow)];
       if (target && target !== f.track) { f.track.clips.splice(f.track.clips.indexOf(f.clip), 1); target.clips.push(f.clip); }
     }
   });
@@ -780,7 +799,7 @@ function onUp(e) {
     if (d.started) {
       store.live(p => { E.resolveOverlapsFor(p, d.items.map(i => i.id)); p.tracks.forEach(E.sortTrack); });
       endGesture();
-    } else if (d.click) store.select([d.id]);
+    } else if (d.click) store.select(d.group);
   }
   if (d.type === 'trim' && d.started) endGesture();
   if (d.type === 'marker' && d.moved) { store.live(p => p.markers.sort((a, b) => a.t - b.t)); endGesture(); }
@@ -841,14 +860,17 @@ function onContext(e) {
   }
   if (hit.area === 'clip') {
     const c = hit.clip;
-    if (!store.selection.includes(c.id)) store.select([c.id]);
+    if (!store.selection.includes(c.id)) store.select(e.altKey ? [c.id] : E.withLinked(store.project, [c.id]));
     const locked = hit.row.track.locked;
     contextMenu(e.clientX, e.clientY, [
       { label: 'Podziel tutaj', icon: 'razor', disabled: locked, onClick: () => E.splitClip(c.id, t) },
       { label: 'Podziel w głowicy', icon: 'split', shortcut: 'S', disabled: locked, onClick: () => timeline.split() },
       { label: 'Duplikuj', icon: 'duplicate', shortcut: 'Ctrl+D', disabled: locked, onClick: () => E.duplicateClips() },
       c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'crossfade') },
-      c.mediaId ? { label: c.audio?.mute ? 'Włącz dźwięk klipu' : 'Wycisz klip', icon: c.audio?.mute ? 'speaker' : 'speakerOff', onClick: () => store.update(p => { const f = E.trackOf(p, c.id).clips.find(k => k.id === c.id); f.audio.mute = !f.audio.mute; }, 'clip-mute') } : null,
+      c.link ? { label: 'Odłącz obraz od dźwięku', icon: 'link', disabled: locked, onClick: () => E.unlinkClips([c.id]) } : null,
+      E.canLink(store.project, store.selection) ? { label: 'Połącz obraz z dźwiękiem', icon: 'link', onClick: () => E.linkClips(store.selection) } : null,
+      E.canExtractAudio(store.project, c.id) ? { label: 'Wyodrębnij dźwięk na ścieżkę audio', icon: 'wave', disabled: locked, onClick: () => E.extractAudio(c.id) } : null,
+      c.mediaId && !(hit.row.track.kind === 'video' && c.audio?.detached) ? { label: c.audio?.mute ? 'Włącz dźwięk klipu' : 'Wycisz klip', icon: c.audio?.mute ? 'speaker' : 'speakerOff', onClick: () => store.update(p => { const f = E.trackOf(p, c.id).clips.find(k => k.id === c.id); f.audio.mute = !f.audio.mute; }, 'clip-mute') } : null,
       { label: 'Zmień nazwę', icon: 'edit', onClick: async () => { const n = await promptDialog('Nazwa klipu', 'Nazwa', clipLabel(c)); if (n != null) store.update(p => { E.trackOf(p, c.id).clips.find(k => k.id === c.id).name = n; }, 'clip-rename'); } },
       '-',
       { label: 'Usuń', icon: 'trash', shortcut: 'Del', danger: true, disabled: locked, onClick: () => E.deleteClips(store.selection, false) },
