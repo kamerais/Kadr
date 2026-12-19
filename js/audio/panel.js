@@ -4,6 +4,7 @@ import { bus } from '../core/bus.js';
 import { DEFAULT_AUDIO } from '../core/model.js';
 import { mixer } from './mixer.js';
 import { getSourcePeak } from './waveform.js';
+import { denoiseProgress } from './denoise.js';
 import { ensureExportCss } from '../export/style.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -12,7 +13,7 @@ const fmtPan = v => (Math.abs(v) < 0.005 ? 'Środek' : v < 0 ? `L ${Math.round(-
 const fmtSec = v => `${v.toFixed(2)} s`;
 
 function getAudio(p, clipId) {
-  for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === clipId); if (c) { c.audio = { ...DEFAULT_AUDIO(), ...(c.audio || {}) }; c.audio.eq = { ...DEFAULT_AUDIO().eq, ...(c.audio.eq || {}) }; return c.audio; } }
+  for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === clipId); if (c) { c.audio = { ...DEFAULT_AUDIO(), ...(c.audio || {}) }; c.audio.eq = { ...DEFAULT_AUDIO().eq, ...(c.audio.eq || {}) }; c.audio.denoise = { ...DEFAULT_AUDIO().denoise, ...(c.audio.denoise || {}) }; return c.audio; } }
   return null;
 }
 
@@ -186,7 +187,38 @@ export function renderAudioPanel(el, clip) {
   secDyn.append(toggle('Kompresor głosu', !!a.compressor, v => commit(id, x => { x.compressor = v; })));
   secDyn.append(h('p', 'ka-hint', 'Wyrównuje głośność mowy (próg −26 dB, 4:1, +6 dB). Master ma zawsze limiter −1,5 dBFS.'));
 
-  root.append(secVol, secFade, secEq, secDyn);
+  // Odszumianie (opcjonalne, domyślnie wyłączone)
+  const dn = { ...DEFAULT_AUDIO().denoise, ...(a.denoise || {}) };
+  const secDn = section('Odszumianie');
+  const dnRow = h('div', 'ka-actions');
+  dnRow.append(toggle('Odszumianie mowy', !!dn.enabled, v => commit(id, x => { x.denoise = { ...x.denoise, enabled: v }; }, 'audio-denoise')));
+  const LEVELS = [{ v: 0.35, l: 'Lekkie' }, { v: 0.6, l: 'Średnie' }, { v: 0.85, l: 'Mocne' }];
+  const seg = h('div', 'ka-seg');
+  for (const L of LEVELS) {
+    const b = h('button', 'ka-seg-btn' + (Math.abs(dn.strength - L.v) < 0.01 ? ' on' : ''), L.l);
+    b.type = 'button'; b.disabled = !dn.enabled;
+    b.title = `Siła odszumiania: ${L.l.toLowerCase()}`;
+    b.addEventListener('click', () => commit(id, x => { x.denoise = { ...x.denoise, strength: L.v }; }, 'audio-denoise'));
+    seg.append(b);
+  }
+  const segRow = h('div', 'ka-row');
+  segRow.append(h('label', 'ka-label', 'Siła'), seg);
+  const dnStatus = h('p', 'ka-hint');
+  const showDn = () => {
+    if (!dn.enabled) { dnStatus.textContent = 'Usuwa stały szum tła (szum, buczenie, wentylator) z nagrania mowy. Profil szumu jest wykrywany automatycznie z najcichszych fragmentów.'; return; }
+    const pr = denoiseProgress(clip.mediaId, dn.strength);
+    dnStatus.textContent = pr == null ? 'Odszumianie ruszy przy odtwarzaniu lub eksporcie.'
+      : pr >= 1 ? 'Gotowe – słychać wersję odszumioną.' : `Liczenie… ${Math.round(pr * 100)}% (do końca gra oryginał)`;
+  };
+  showDn();
+  const onDn = e => { if (!dnStatus.isConnected) { bus.off?.('audio:denoise', onDn); return; } if (e.mediaId === clip.mediaId) showDn(); };
+  bus.on('audio:denoise', onDn);
+  if (dn.enabled && denoiseProgress(clip.mediaId, dn.strength) == null) {
+    import('./mixer.js').then(async m => { const buf = await m.decodeMedia(clip.mediaId); if (buf) { const d = await import('./denoise.js'); d.ensureDenoised(clip.mediaId, dn.strength, buf); showDn(); } });
+  }
+  secDn.append(dnRow, segRow, dnStatus);
+
+  root.append(secVol, secFade, secEq, secDyn, secDn);
 
   function section(name) { const s = h('section', 'ka-sec'); s.append(h('h4', 'ka-sec-title', name)); return s; }
 }

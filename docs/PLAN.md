@@ -13,6 +13,9 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Proxy: lżejsze kopie ciężkich plików (540p/720p/1080p) do płynnego podglądu, eksport zawsze z oryginałów.
 - Historia wersji: automatyczne migawki co kilka minut, wersje z nazwą, przywracanie (cofalne) i otwieranie wersji jako kopii.
 
+## 0.4 (w toku)
+- Audio (OPCJONALNE, domyślnie wyłączone): automatyczne ściszanie muzyki pod mową (role ścieżek Mowa/Muzyka, ściszenie, czułość, zejście/powrót, podgląd krzywej) i odszumianie mowy klipu (3 poziomy siły, liczone w tle).
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):
