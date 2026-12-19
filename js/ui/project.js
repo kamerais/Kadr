@@ -9,6 +9,7 @@ import { h, tryImport, debounce } from './util.js';
 import { icon } from './icons.js';
 import { modal, textInput, select, segmented, button, iconButton, toast } from './widgets.js';
 import { forgetThumbs } from './thumbs.js';
+import { idb } from '../core/db.js';
 
 export const CATEGORIES = ['Motoryzacja', 'Gaming', 'Vlog', 'Edukacja', 'Podcast', 'Tech', 'Inne'];
 export const FPS_LIST = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
@@ -174,25 +175,6 @@ export async function openProjectSettings() {
 // ---------------- IndexedDB: biblioteka projektów + pliki mediów ----------------
 // kv: ustawienia (np. ostatni projekt) · files: pliki mediów (klucz = media.id, wspólne dla projektów)
 // projects: {id, name, savedAt, width, height, fps, category, clips, mediaCount, duration, thumb, project}
-let dbP;
-function db() {
-  dbP ||= new Promise((res, rej) => {
-    const r = indexedDB.open('kadr', 2);
-    r.onupgradeneeded = () => {
-      const d = r.result;
-      for (const n of ['kv', 'files', 'projects']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n);
-    };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-  return dbP;
-}
-async function idb(storeName, mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const tx = d.transaction(storeName, mode); const s = tx.objectStore(storeName);
-    const req = fn(s); tx.oncomplete = () => res(req?.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
-  });
-}
 const MAX_FILE_CACHE = 1.5 * 1024 ** 3;
 async function cacheFile(media) {
   const f = mediaRegistry.file(media.id);
