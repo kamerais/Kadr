@@ -178,3 +178,10 @@ select.kx-input { cursor: pointer; }
 .kx-q-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
 .kx-queue li.ok .kx-q-bar i { background: var(--accent-2); }
 .kx-queue li.err .kx-q-st { color: var(--danger); }
+/* odszumianie – wybór siły */
+.ka-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.ka-seg-btn { font: 500 11.5px var(--font); color: var(--text-1); background: var(--bg-2); border: 0; border-left: 1px solid var(--line); padding: 5px 9px; cursor: pointer; }
+.ka-seg-btn:first-child { border-left: 0; }
+.ka-seg-btn.on { color: var(--text-0); background: color-mix(in srgb, var(--accent-2) 22%, var(--bg-2)); }
+.ka-seg-btn:disabled { opacity: .45; cursor: default; }
+.ka-row > .ka-seg { grid-column: 2 / 4; justify-self: start; }

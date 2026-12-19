@@ -134,7 +134,7 @@ body.home-open { overflow: hidden; }
 @media (max-width: 980px) { .home-body { grid-template-columns: 1fr; } .home-new { border-right: 0; border-bottom: 1px solid var(--line); } }
 
 /* ---------- mikser ścieżek ---------- */
-.tmx { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.tmx { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; }
 .tmx-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); flex: none; }
 .tmx-head .k-icon { color: var(--accent-2); }
 .tmx-hint { margin-left: auto; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -197,3 +197,24 @@ body.home-open { overflow: hidden; }
 .scope-zoom { position: absolute; top: 6px; right: 6px; z-index: 1; height: 22px; min-width: 34px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-1); font-family: var(--mono); font-size: 11px; cursor: pointer; }
 .scope-zoom:hover { background: var(--bg-3); color: var(--text-0); }
 .scope.vec .scope-cv { aspect-ratio: 1 / 1; }
+
+/* ---------- ściszanie muzyki pod mową (strona Audio) ---------- */
+.tmx-role { width: 100%; font: 600 10px var(--font); color: var(--text-1); background: var(--bg-1); border: 1px solid var(--line); border-radius: 5px; padding: 2px 3px; }
+.tmx-role.r-voice { border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line)); color: var(--accent-2); }
+.tmx-role.r-music { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); color: var(--warn); }
+.duck { flex: none; display: flex; flex-direction: column; gap: 7px; margin: 0 10px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
+.duck-head { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.duck-head .k-icon { color: var(--accent-2); }
+.duck-opt { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+.duck-switch { margin-left: auto; position: relative; width: 34px; height: 19px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-1); cursor: pointer; transition: background .15s; flex: none; }
+.duck-knob { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--text-2); transition: transform .15s, background .15s; }
+.duck-switch.on { background: color-mix(in srgb, var(--accent-2) 35%, var(--bg-1)); border-color: var(--accent-2); }
+.duck-switch.on .duck-knob { transform: translateX(15px); background: var(--accent-2); }
+.duck-row { display: grid; grid-template-columns: 70px 1fr 58px; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-1); }
+.duck-range { width: 100%; accent-color: var(--accent-2); }
+.duck-val { font-family: var(--mono); font-size: 11px; text-align: right; color: var(--text-0); }
+.duck-curve { width: 100%; height: 38px; border-radius: 5px; }
+.duck-help { margin: 0; font-size: 11px; color: var(--text-2); line-height: 1.4; }
+.duck-help.warn { color: var(--warn); }
+.tmx > .tmx-body { flex: 1 1 0; min-height: 260px; }
+.tmx-strip > .tmx-name, .tmx-role { flex: none; }

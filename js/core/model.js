@@ -7,7 +7,7 @@ export const DEFAULT_COLOR = () => ({
   highlights: 0, shadows: 0, vibrance: 0, vignette: 0, lut: null,
 });
 export const DEFAULT_TRANSFORM = () => ({ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
-export const DEFAULT_AUDIO = () => ({ gainDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, eq: { low: 0, mid: 0, high: 0 }, compressor: false, mute: false });
+export const DEFAULT_AUDIO = () => ({ gainDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, eq: { low: 0, mid: 0, high: 0 }, compressor: false, mute: false, denoise: { enabled: false, strength: 0.6 } });
 
 export function createProject(opts = {}) {
   return {
