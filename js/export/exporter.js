@@ -87,7 +87,7 @@ const abortErr = () => new DOMException('Eksport anulowany', 'AbortError');
  * @returns {Promise<Blob>} video/mp4
  */
 export async function exportVideo(o = {}) {
-  const project = store.project;
+  const project = o.project || store.project; // kolejka renderowania podaje migawkę projektu
   const width = even(o.width || project.width), height = even(o.height || project.height);
   const fps = o.fps || project.fps || 30;
   const codec = codecDef(o.codec || 'h264');
@@ -141,11 +141,11 @@ export async function exportVideo(o = {}) {
 
   // Audio – miks offline tym samym grafem co podgląd.
   let audioBuffer = null, audioSource = null, audioCodec = null;
-  if (o.audio !== false && mixer.hasAudio(from, to)) {
+  if (o.audio !== false && mixer.hasAudio(from, to, project)) {
     report('audio', 0, { sub: 0 });
     audioCodec = await pickAudioCodec(project.sampleRate || 48000);
     if (audioCodec) {
-      audioBuffer = await mixer.renderOffline(from, to);
+      audioBuffer = await mixer.renderOffline(from, to, project);
       if (signal?.aborted) throw abortErr();
       audioSource = new AudioBufferSource({ codec: audioCodec, quality: new Quality({ bitrate: AUDIO_BITRATE }) });
       output.addAudioTrack(audioSource);
@@ -166,7 +166,7 @@ export async function exportVideo(o = {}) {
     if (signal?.aborted) throw abortErr();
   }
   const fit = createFitter({ mode: fitMode, outW: width, outH: height, offset: o.offsetX ?? o.offset ?? 0, path, overlay });
-  const frameOpts = overlay ? { exact: true, hideTrackRoles: [SUBTITLE_ROLE] } : { exact: true };
+  const frameOpts = overlay ? { exact: true, hideTrackRoles: [SUBTITLE_ROLE], project } : { exact: true, project };
 
   const onAbort = () => { output.cancel().catch(() => {}); };
   signal?.addEventListener('abort', onAbort, { once: true });

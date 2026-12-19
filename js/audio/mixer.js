@@ -388,21 +388,24 @@ export const mixer = {
     return res;
   },
   /** Miks offline przedziału [from, to) projektu → stereo AudioBuffer @ project.sampleRate. */
-  async renderOffline(from = 0, to = projectDuration(store.project)) {
-    const project = store.project;
-    const sr = projectSR();
+  async renderOffline(from = 0, to = null, project = store.project) {
+    if (to == null) to = projectDuration(project);
+    const sr = project.sampleRate || DEFAULT_SR;
     await Promise.all(audibleClips(project).map(({ clip }) => decodeMedia(clip.mediaId)));
     const length = Math.max(1, Math.ceil((to - from) * sr));
     const off = new OfflineAudioContext({ numberOfChannels: 2, length, sampleRate: sr });
     const { master, limiter } = makeMaster(off);
     limiter.connect(off.destination);
     buildGraph(off, project, from, to, 0, master);
+    updateSolo(store.project); // migawka z kolejki nie zmienia stanu solo podglądu
     return off.startRendering();
   },
   /** Czy projekt zawiera słyszalne klipy w przedziale. */
-  hasAudio(from = 0, to = Infinity) {
+  hasAudio(from = 0, to = Infinity, project = store.project) {
+    updateSolo(project);
+    const r = audibleClips(project).some(({ clip, track }) => trackLevel(track) > 0 && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
     updateSolo(store.project);
-    return audibleClips(store.project).some(({ clip, track }) => trackLevel(track) > 0 && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
+    return r;
   },
   get context() { return ctx; },
 };

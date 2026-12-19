@@ -279,7 +279,13 @@ export function initGizmo() {
   guideH = h('div.gz-guide.h', { hidden: true });
   overlay = h('div.gz-overlay', { title: '' }, guideV, guideH, box);
   overlay.addEventListener('pointerdown', onOverlayDown);
-  overlay.addEventListener('dblclick', e => { const c = selectedVisible(); if (c?.type === 'template') bus.emit('ui:inspector-tab', { tab: 'template' }); e.preventDefault(); });
+  overlay.addEventListener('dblclick', async e => {
+    e.preventDefault();
+    const c = selectedVisible(); if (c?.type !== 'template') return;
+    // dwuklik w tytuł/belkę: edycja tekstu w dymku przy grafice (reszta ustawień – zakładka Szablon)
+    const m = await tryImport('../templates/inline.js');
+    if (!m?.openInlineEditor(c.id, box.getBoundingClientRect())) bus.emit('ui:inspector-tab', { tab: 'template' });
+  });
   stage.insertBefore(overlay, stage.querySelector('.viewer-empty'));
   for (const t of [stage, overlay]) {
     t.addEventListener('dragover', onDragOver);

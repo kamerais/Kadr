@@ -172,6 +172,7 @@ export async function runTracking(clipId, trackerId, dirs = 'fwd') {
   job = { clipId, trackerId, ctrl, progress: 0, label: 'Przygotowanie…' };
   setOverlayFocus(clipId);
   bus.emit('track:job', { ...job });
+  bus.emit('project:changed', { reason: 'tracker-ui' }); // panel pokaże pasek postępu
   store.beginGesture();
   let fresh = [], lost = false, stopped = false;
   const passes = dirs === 'both' ? ['fwd', 'back'] : [dirs];

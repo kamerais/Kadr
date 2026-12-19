@@ -18,6 +18,7 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
+import { queueButton } from '../export/queue.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -154,6 +155,7 @@ function buildTopbar(el, caps) {
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
     h('div.tb-divider'),
     h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
+    queueButton(),
     exportB);
   const upd = () => {
     if (document.activeElement !== nameIn) nameIn.value = store.project.name;

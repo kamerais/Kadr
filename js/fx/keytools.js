@@ -23,12 +23,20 @@ export function effectTools(clipId, eff, def) {
 function ensureVisible(clip) {
   if (store.playhead < clip.start || store.playhead >= clipEnd(clip)) store.setPlayhead(clip.start + Math.min(0.5, clip.duration / 2));
 }
-function setKey(clipId, effId, rgb, extra = {}) {
+// Progi zależne od nasycenia koloru klucza: blade tło (typowe po kompresji) ma małą „chromę”,
+// więc stałe progi wycinałyby też biel i szarości. Odległości liczone jak w shaderze (Cb/Cr).
+function keyThresholds(rgb) {
+  const [r, g, b] = rgb;
+  const cb = -0.1146 * r - 0.3854 * g + 0.5 * b, cr = 0.5 * r - 0.4542 * g - 0.0458 * b;
+  const c = Math.hypot(cb, cr);
+  return { similarity: +(0.42 * c).toFixed(3), smoothness: +Math.max(0.02, 0.16 * c).toFixed(3), spill: +Math.max(0.03, 0.4 * c).toFixed(3) };
+}
+function setKey(clipId, effId, rgb) {
   store.update(() => {
     const e = getEff(clipId, effId); if (!e) return;
     e.params ||= {};
     [e.params.keyR, e.params.keyG, e.params.keyB] = rgb.map(v => +v.toFixed(3));
-    Object.assign(e.params, extra);
+    Object.assign(e.params, keyThresholds(rgb));
   }, 'key-color');
 }
 async function pipette(clipId, effId) {
@@ -52,7 +60,7 @@ async function autoKey(clipId, effId) {
   const { guessKeyColor } = await import('../track/tracker.js');
   const rgb = await guessKeyColor(clip.mediaId, srcTimeOf(clip, ltOf(clip)));
   if (!rgb) return toast('Nie widzę jednolitego kolorowego tła przy brzegach kadru – użyj pipety.', { kind: 'warn', ms: 4000 });
-  setKey(clipId, effId, rgb, { similarity: 0.36, smoothness: 0.08, spill: 0.12 });
+  setKey(clipId, effId, rgb);
   toast('Wykryto kolor tła.', { kind: 'ok' });
 }
 function keyTools(clipId, eff) {
