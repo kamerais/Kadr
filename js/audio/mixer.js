@@ -7,7 +7,7 @@
 import { bus } from '../core/bus.js';
 import { store } from '../core/store.js';
 import { mediaRegistry } from '../core/media.js';
-import { clipEnd, projectDuration, valueAt } from '../core/model.js';
+import { clipEnd, projectDuration, valueAt, sourceTimeAt, speedAt, hasSpeedRamp } from '../core/model.js';
 import { duckEnvelope, duckSig, scheduleDuck, trackRole } from './ducking.js';
 import { getDenoised, ensureDenoised, forgetDenoised } from './denoise.js';
 
@@ -201,19 +201,25 @@ export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = 
   for (const { track, clip } of audibleClips(project)) {
     const buf = clipBuffer(clip);
     if (!buf) continue;
-    const cs = clip.start, ce = clipEnd(clip), speed = clip.speed || 1;
+    const cs = clip.start, ce = clipEnd(clip), ramp = hasSpeedRamp(clip);
     const segStart = Math.max(fromT, cs), segEnd = Math.min(toT, ce);
     if (segEnd - segStart <= 1e-4) continue;
-    const offset = (clip.in || 0) + (segStart - cs) * speed;
+    const offset = sourceTimeAt(clip, segStart - cs);
     if (offset >= buf.duration) continue;
-    const srcDur = Math.min((segEnd - segStart) * speed, buf.duration - offset);
+    const srcDur = Math.min(sourceTimeAt(clip, segEnd - cs) - offset, buf.duration - offset);
     const when = ctxStart + (segStart - fromT);
 
     let bus_ = trackBuses.get(track.id);
     if (!bus_) { bus_ = ctx.createGain(); bus_.gain.value = trackLevel(track); bus_.connect(dest); trackBuses.set(track.id, bus_); }
 
     const src = ctx.createBufferSource();
-    src.buffer = buf; src.playbackRate.value = speed;
+    src.buffer = buf; src.playbackRate.value = speedAt(clip, segStart - cs);
+    if (ramp) {
+      // Rampa prędkości: automatyka playbackRate – pozycja w buforze sama „całkuje” prędkość.
+      const n = Math.max(2, Math.ceil((segEnd - segStart) / KF_STEP) + 1), curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) curve[i] = speedAt(clip, segStart - cs + (segEnd - segStart) * i / (n - 1));
+      try { src.playbackRate.setValueCurveAtTime(curve, Math.max(when, ctx.currentTime), segEnd - segStart); } catch { /* zbyt krótki odcinek */ }
+    }
     const fade = ctx.createGain();
     const level = ctx.createGain();
     const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 200;
@@ -318,7 +324,7 @@ function timingSig(project) {
   for (const { track, clip } of audibleClips(project)) {
     const a = clip.audio || {};
     parts.push([track.id, clip.id, clip.mediaId, clip.start, clip.in, clip.duration, clip.speed, a.fadeIn, a.fadeOut, !!a.compressor,
-      JSON.stringify(clip.keyframes?.['audio.gainDb'] || null), JSON.stringify(clip.keyframes?.['audio.pan'] || null),
+      JSON.stringify(clip.keyframes?.['audio.gainDb'] || null), JSON.stringify(clip.keyframes?.['audio.pan'] || null), JSON.stringify(clip.keyframes?.speed || null),
       buffers.get(clip.mediaId) ? 1 : 0, a.denoise?.enabled ? (clipBuffer(clip) === buffers.get(clip.mediaId) ? 'o' : 'd') + (a.denoise.strength ?? 0.6) : '', track.duckRole || ''].join(':'));
   }
   parts.push('duck=' + duckSig(project, getBuf));

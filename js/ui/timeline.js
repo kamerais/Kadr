@@ -2,7 +2,7 @@
 // Przerysowanie zbierane przez requestAnimationFrame (rafBatch), więc zdarzenia z odtwarzania są tanie.
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { clipEnd, projectDuration } from '../core/model.js';
+import { clipEnd, projectDuration, sourceTimeAt, speedAt, hasSpeedRamp } from '../core/model.js';
 import { importFiles } from '../core/media.js';
 import { h, clamp, rafBatch, timecode, tcBase } from './util.js';
 import { icon } from './icons.js';
@@ -438,7 +438,9 @@ function drawClip(c, r, x0, x1, selected) {
   ctx.font = `600 11px ${colors.font}`; ctx.textBaseline = 'middle';
   const badges = [];
   if (c.effects?.length) badges.push('fx ' + c.effects.length);
-  if (c.speed && c.speed !== 1) badges.push(c.speed + '×');
+  if (hasSpeedRamp(c)) badges.push('rampa');
+  else if (c.speed && c.speed !== 1) badges.push(+c.speed.toFixed(2) + '×');
+  if (c.stabilize?.enabled) badges.push('stab.');
   if (c.audio?.mute) badges.push('wycisz.');
   let tx = Math.max(x0, 0) + 7, avail = Math.min(x1, W) - tx - 6;
   ctx.font = `600 9.5px ${colors.font}`;
@@ -474,10 +476,9 @@ function drawFilmstrip(c, media, x0, cx0, cx1, y, hh) {
   const st = getStrip(media.id);
   const tileW = Math.max(24, Math.round(hh * 16 / 9));
   const k0 = Math.floor((cx0 - x0) / tileW), k1 = Math.ceil((cx1 - x0) / tileW);
-  const speed = c.speed || 1;
   for (let k = Math.max(0, k0); k < k1; k++) {
     const tx = x0 + k * tileW;
-    const srcT = c.in + (k * tileW / view.pps) * speed;
+    const srcT = sourceTimeAt(c, k * tileW / view.pps);
     const fr = stripFrameAt(st, srcT);
     if (fr) { ctx.globalAlpha *= .92; ctx.drawImage(fr, tx, y, tileW, hh); ctx.globalAlpha /= .92; }
     else { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(tx, y, tileW - 1, hh); }
@@ -492,14 +493,17 @@ function drawWave(c, x0, cx0, cx1, y, hh, color, alpha) {
   if (!c.mediaId || hh < 4) return;
   const peaks = peaksFor(c.mediaId);
   if (!peaks || !peaks.length) return;
-  const speed = c.speed || 1, gain = Math.pow(10, (c.audio?.gainDb || 0) / 20);
+  const gain = Math.pow(10, (c.audio?.gainDb || 0) / 20);
   const mid = y + hh / 2, amp = hh / 2;
   const from = Math.max(cx0, x0), to = Math.min(cx1, x0 + c.duration * view.pps);
-  const perPx = PEAKS_PER_SEC * speed / view.pps;
+  const ramp = hasSpeedRamp(c);
+  let perPx = PEAKS_PER_SEC * (c.speed || 1) / view.pps;
   ctx.fillStyle = color; ctx.globalAlpha *= alpha;
   ctx.beginPath();
   for (let x = Math.floor(from); x < to; x += 1) {
-    const st = (c.in + (x - x0) / view.pps * speed) * PEAKS_PER_SEC;
+    const lt = (x - x0) / view.pps;
+    if (ramp) perPx = PEAKS_PER_SEC * speedAt(c, lt) / view.pps;
+    const st = sourceTimeAt(c, lt) * PEAKS_PER_SEC;
     let m = 0;
     const a = Math.floor(st), b = Math.max(a + 1, Math.floor(st + perPx));
     for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > m) m = peaks[i];
@@ -717,13 +721,12 @@ function trimMove(x, fps) {
   if (!drag.started) { if (Math.abs(x - drag.x0) < 2) return; drag.started = true; store.beginGesture(); }
   const dt = (x - drag.x0) / view.pps;
   const maxSrc = E.maxSourceDur(store.project, o);
-  const speed = o.speed || 1;
   snapLine = null;
   if (drag.edge === 'l') {
     let ns = o.start + dt;
     const s = bestSnap([ns], drag.targets); if (s) { ns = s.t; snapLine = s.t; }
     ns = qf(ns);
-    const srcBound = (oc, ms) => isFinite(ms) ? oc.start - oc.in / (oc.speed || 1) : -Infinity;
+    const srcBound = (oc, ms) => isFinite(ms) ? oc.start - oc.in / speedAt(oc, 0) : -Infinity;
     let minStart = Math.max(drag.prevEnd, srcBound(o, maxSrc), 0);
     for (const q of drag.partners) minStart = Math.max(minStart, srcBound(q.orig, E.maxSourceDur(store.project, q.orig)));
     ns = clamp(ns, minStart, clipEnd(o) - fd);

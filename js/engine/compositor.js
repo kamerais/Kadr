@@ -2,6 +2,7 @@
 // Przejścia: oba klipy osobno do FBO w rozmiarze projektu, łączone shaderem z TRANSITIONS.
 // Wszystkie tekstury pośrednie: premultiplied alpha, orientacja GL (v=0 = dół obrazu).
 import { valueAt, DEFAULT_COLOR } from '../core/model.js';
+import { stabilizationAt } from './stabilize.js';
 import { getLut, lutStrip } from '../fx/lut.js';
 
 // ───────── rejestry (ładowane defensywnie – silnik działa też bez modułu fx) ─────────
@@ -313,8 +314,15 @@ export class Compositor {
   /** Macierz 3x3 (kolumnowa) mapująca kwadrat [-1,1]² źródła na NDC celu (W×H) wg transformu klipu. */
   placement(clip, localT, sw, sh, W, H) {
     const g = p => +valueAt(clip, 'transform.' + p, localT);
-    const x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
+    let x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
     let s = g('scale'); if (!Number.isFinite(s)) s = 1;
+    // Stabilizacja: treść źródła przesunięta/obrócona o korektę i przybliżona (przed transformem klipu).
+    const stab = clip.stabilize?.enabled ? stabilizationAt(clip, localT) : null;
+    if (stab) {
+      rot += stab.da; s *= stab.zoom;
+      const f2 = Math.min(W / sw, H / sh) * s, vx = stab.dx * sw * f2, vy = stab.dy * sh * f2;
+      x += Math.cos(rot) * vx - Math.sin(rot) * vy; y += Math.sin(rot) * vx + Math.cos(rot) * vy;
+    }
     const fit = Math.min(W / sw, H / sh) * s;
     const hw = sw * fit / 2, hh = sh * fit / 2; // pół-wymiary w px
     const c = Math.cos(rot), si = Math.sin(rot);

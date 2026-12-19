@@ -2,7 +2,7 @@
 // Deterministyczne: obwiednia aktywności mowy liczona z zdekodowanych buforów klipów ścieżek „Mowa”,
 // zamieniana na krzywą wzmocnienia (dB) w czasie projektu. Mikser nakłada ją na klipy ścieżek „Muzyka”
 // tak samo w podglądzie i w eksporcie (renderOffline).
-import { clipEnd } from '../core/model.js';
+import { clipEnd, sourceTimeAt } from '../core/model.js';
 
 export const DUCK_DEFAULTS = () => ({
   enabled: false,
@@ -97,7 +97,7 @@ export function duckEnvelope(project, getBuffer) {
     }
   }
   if (!voice.length) return null;
-  const key = JSON.stringify([s, voice.map(({ c, t }) => [c.mediaId, c.start, c.in, c.duration, c.speed || 1, c.audio?.gainDb || 0, t.gainDb || 0, getBuffer(c.mediaId) ? 1 : 0])]);
+  const key = JSON.stringify([s, voice.map(({ c, t }) => [c.mediaId, c.start, c.in, c.duration, c.speed || 1, JSON.stringify(c.keyframes?.speed || null), c.audio?.gainDb || 0, t.gainDb || 0, getBuffer(c.mediaId) ? 1 : 0])]);
   if (cache.key === key) return cache.env;
   let end = 0; for (const { c } of voice) end = Math.max(end, clipEnd(c));
   const n = Math.ceil(end / STEP) + 2;
@@ -106,14 +106,14 @@ export function duckEnvelope(project, getBuffer) {
   for (const { c, t } of voice) {
     const buf = getBuffer(c.mediaId); if (!buf) continue;
     any = true;
-    const src = sourcePower(buf), speed = c.speed || 1;
+    const src = sourcePower(buf);
     const g = Math.pow(10, ((c.audio?.gainDb || 0) + (t.gainDb || 0)) / 10); // moc
     const f0 = Math.max(0, Math.floor(c.start / STEP)), f1 = Math.min(n, Math.ceil(clipEnd(c) / STEP));
     for (let f = f0; f < f1; f++) {
       const tt = f * STEP;
       if (tt < c.start || tt >= clipEnd(c)) continue;
-      const a = Math.floor(((c.in || 0) + (tt - c.start) * speed) * RMS_RATE);
-      const b = Math.max(a + 1, Math.floor(((c.in || 0) + (tt + STEP - c.start) * speed) * RMS_RATE));
+      const a = Math.floor(sourceTimeAt(c, tt - c.start) * RMS_RATE);
+      const b = Math.max(a + 1, Math.floor(sourceTimeAt(c, tt + STEP - c.start) * RMS_RATE));
       let m = 0, k = 0;
       for (let i = a; i < b && i < src.length; i++, k++) m += src[i];
       if (k) pow[f] += m / k * g;

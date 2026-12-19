@@ -3,7 +3,7 @@
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
 import { uid } from '../core/ids.js';
-import { createClip, createTrack, clipEnd, valueAt } from '../core/model.js';
+import { createClip, createTrack, clipEnd, valueAt, sourceTimeAt, localTimeForSource, hasSpeedRamp } from '../core/model.js';
 import { tryImport, deepClone } from './util.js';
 
 const EPS = 1e-6;
@@ -54,7 +54,7 @@ export function extractAudio(clipId) {
     const atr = pickTrack(p, 'audio', null);
     const a = createClip({ type: 'media', mediaId: c.mediaId, start: c.start, in: c.in, duration: c.duration, name: c.name });
     a.speed = c.speed || 1; a.audio = deepClone(c.audio);
-    for (const k of Object.keys(c.keyframes || {})) if (k.startsWith('audio.')) a.keyframes[k] = deepClone(c.keyframes[k]);
+    for (const k of Object.keys(c.keyframes || {})) if (k.startsWith('audio.') || k === 'speed') a.keyframes[k] = deepClone(c.keyframes[k]);
     c.link = a.link = uid('lnk'); c.audio.detached = true;
     overwriteRange(p, atr, a.start, clipEnd(a));
     atr.clips.push(a); sortTrack(atr); aid = a.id;
@@ -72,7 +72,7 @@ export function canLink(p, ids) {
 export function maxSourceDur(p, clip) {
   const m = mediaOf(p, clip);
   if (!m || m.kind === 'image' || !isFinite(m.duration) || !m.duration) return Infinity;
-  return (m.duration - clip.in) / (clip.speed || 1);
+  return hasSpeedRamp(clip) ? localTimeForSource(clip, m.duration) : (m.duration - clip.in) / (clip.speed || 1);
 }
 
 /** Przesuwa keyframe'y klipu o -d (po przycięciu początku o d sekund). */
@@ -81,7 +81,13 @@ function shiftKeyframes(clip, d) {
 }
 /** Przycina początek klipu o d sekund (d>0 skraca). */
 export function trimHead(clip, d) {
-  clip.start += d; clip.in += d * (clip.speed || 1); clip.duration -= d; shiftKeyframes(clip, d);
+  const newIn = sourceTimeAt(clip, d);
+  // rampa prędkości: zachowaj kształt krzywej na granicy cięcia
+  if (d > 0 && hasSpeedRamp(clip)) {
+    const v = valueAt(clip, 'speed', d);
+    clip.keyframes.speed = [{ t: d, v, ease: 'linear' }, ...clip.keyframes.speed.filter(f => f.t > d + EPS)];
+  }
+  clip.start += d; clip.in = newIn; clip.duration -= d; shiftKeyframes(clip, d);
   if (clip.transitionIn) clip.transitionIn.duration = Math.min(clip.transitionIn.duration, clip.duration);
 }
 
@@ -99,6 +105,7 @@ export function splitClipAt(p, clipId, t, noLinked = false) {
   if (t <= c.start + fd / 2 || t >= clipEnd(c) - fd / 2) return null;
   const local = t - c.start;
   const right = cloneClip(c);
+  const rightIn = sourceTimeAt(c, local); // przed zmianą keyframe'ów (rampa prędkości)
   // keyframe'y: wstaw wartości graniczne, żeby animacja przechodziła ciągle przez cięcie
   for (const path of Object.keys(c.keyframes || {})) {
     const v = valueAt(c, path, local);
@@ -107,7 +114,7 @@ export function splitClipAt(p, clipId, t, noLinked = false) {
     right.keyframes[path] = [{ t: 0, v, ease }, ...right.keyframes[path].filter(f => f.t > local + EPS).map(f => ({ ...f, t: f.t - local }))];
   }
   c.duration = local;
-  right.start = t; right.in = c.in + local * (c.speed || 1); right.duration -= local;
+  right.start = t; right.in = rightIn; right.duration -= local;
   right.transitionIn = null;
   if (c.audio) { c.audio.fadeOut = 0; right.audio.fadeIn = 0; }
   if (c.transitionIn) c.transitionIn.duration = Math.min(c.transitionIn.duration, c.duration);

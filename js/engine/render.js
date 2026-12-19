@@ -1,6 +1,6 @@
 // Składanie klatki projektu w czasie t: zbiera źródła aktywnych klipów (podgląd lub dokładne) i woła kompozytor.
 import { store } from '../core/store.js';
-import { activeVideoClips, clipEnd } from '../core/model.js';
+import { activeVideoClips, clipEnd, sourceTimeAt, speedAt } from '../core/model.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
 import { preloadProjectLuts } from '../fx/lut.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
@@ -83,7 +83,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   if (!clip.mediaId) return null;
   const m = project.media.find(x => x.id === clip.mediaId);
   if (!m || m.kind === 'audio') return null;
-  const srcT = (clip.in || 0) + Math.max(0, localT) * (clip.speed || 1);
+  const srcT = sourceTimeAt(clip, Math.max(0, localT));
   if (mode === 'exact') {
     // osobny strumień dekodowania tylko gdy to samo medium występuje w tej klatce ponownie
     const n = ctx.mediaUse.get(clip.mediaId) || 0; ctx.mediaUse.set(clip.mediaId, n + 1);
@@ -94,7 +94,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   }
   const f = await getPreviewFrame(clip.mediaId, srcT, {
     clipId: clip.id, mode: mode === 'play' ? (ctx.hold ? 'hold' : 'play') : 'seek',
-    speed: clip.speed || 1, fps: project.fps,
+    speed: speedAt(clip, Math.max(0, localT)), fps: project.fps,
   });
   if (f && m.kind === 'video') f.opaque = true;
   return f;

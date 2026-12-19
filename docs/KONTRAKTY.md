@@ -95,6 +95,11 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
+### Prędkość i stabilizacja – `js/ui/speed.js`, `js/engine/stabilize.js`
+- Prędkość stała `clip.speed` albo rampa: `clip.keyframes.speed [{t,v,ease}]`. Czas źródła ZAWSZE przez `sourceTimeAt(clip, localT)` (= in + ∫ prędkość), chwilowa prędkość `speedAt`, odwrotność `localTimeForSource`, `hasSpeedRamp` (`js/core/model.js`). Mikser: automatyka `playbackRate` (setValueCurveAtTime). Połączony dźwięk dostaje tę samą prędkość/rampę.
+- `clip.stabilize = {enabled, strength 0..1, zoom:'auto'|number, data:{mediaId, t0, fps, n, tx[], ty[], ta[]}}` – surowa skumulowana trajektoria (ułamki kadru źródła, rad); wygładzanie i korekta liczone w `stabilizationAt(clip, localT)`, stosowane w `Compositor.placement` (podgląd i eksport).
+- Sekcje „Prędkość” i „Stabilizacja”: `renderTimeSections(el, clip, {stabilize})` (zakładka Obraz; dla klipów audio – zakładka Audio).
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.

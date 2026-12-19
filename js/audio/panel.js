@@ -1,7 +1,7 @@
 // Kadr – panel Audio w inspektorze + mierniki poziomu (moduł E).
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { DEFAULT_AUDIO } from '../core/model.js';
+import { DEFAULT_AUDIO, sourceTimeAt } from '../core/model.js';
 import { mixer } from './mixer.js';
 import { getSourcePeak } from './waveform.js';
 import { denoiseProgress } from './denoise.js';
@@ -153,7 +153,7 @@ export function renderAudioPanel(el, clip) {
     norm.disabled = true; norm.textContent = 'Analiza…';
     try {
       const f = store.findClip(id)?.clip || clip;
-      const peak = await getSourcePeak(f.mediaId, f.in || 0, (f.in || 0) + f.duration * (f.speed || 1));
+      const peak = await getSourcePeak(f.mediaId, f.in || 0, sourceTimeAt(f, f.duration));
       if (peak <= 1e-5) { norm.textContent = 'Cisza'; setTimeout(() => { norm.textContent = 'Normalizuj'; norm.disabled = false; }, 1200); return; }
       const g = Math.max(-60, Math.min(12, -1 - 20 * Math.log10(peak)));
       commit(id, x => { x.gainDb = Math.round(g * 10) / 10; }, 'audio-normalize');
