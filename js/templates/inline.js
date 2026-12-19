@@ -35,7 +35,7 @@ export function openInlineEditor(clipId, anchor) {
     inp.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); closeInlineEditor(); }
-      if (e.key === 'Enter' && (!multi || e.ctrlKey)) { e.preventDefault(); (inputs[i + 1] || null)?.focus() ?? closeInlineEditor(); }
+      if (e.key === 'Enter' && (!multi || e.ctrlKey)) { e.preventDefault(); const nx = inputs[i + 1]; if (nx) { nx.focus(); nx.select?.(); } else closeInlineEditor(); }
     });
     return inp;
   });

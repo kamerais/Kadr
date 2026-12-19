@@ -257,7 +257,7 @@ const ltInterview = {
     const a = anchor(p.side, w, h, Math.max(bw, tW), bh + th, U, V);
     const right = a.align === 'right';
     const bx = right ? a.x + Math.max(bw, tW) - bw : a.x;
-    const s = ease.outQuint(seg(i, 0.1, 0.7)), out = ease.inQuint(seg(o, 0, 1));
+    const s = ease.outQuint(seg(i, 0.1, 0.7)), out = ease.inExpo(seg(o, 0, 1));
     ctx.save();
     ctx.globalAlpha = 1 - out;
     // plakietka tematu
@@ -512,11 +512,19 @@ const ttHighlight = {
     const raw = String(p.text || '');
     const lines = raw.split('\n').map(line => {
       const out = []; let hi = false;
-      for (const part of line.split(/(\*)/)) { if (part === '*') { hi = !hi; continue; } for (const wd of part.split(/(\s+)/)) if (wd) out.push({ w: wd, hi }); }
+      let sp = false;
+      for (const part of line.split(/(\*)/)) {
+        if (part === '*') { hi = !hi; continue; }
+        for (const tok of part.split(/(\s+)/)) {
+          if (!tok) continue;
+          if (/^\s+$/.test(tok)) { sp = true; continue; }
+          out.push({ w: tok, hi, sp: sp && out.length > 0 }); sp = false;
+        }
+      }
       return out;
     });
-    const lh = size * 1.25, space = 0;
-    const lws = lines.map(l => l.reduce((s, x) => s + ctx.measureText(x.w).width, space));
+    const lh = size * 1.25, space = size * 0.28;
+    const lws = lines.map(l => l.reduce((s, x) => s + ctx.measureText(x.w).width + (x.sp ? space : 0), 0));
     const scaleF = Math.min(1, (w * 0.9) / Math.max(1, ...lws));
     const S = size * scaleF; ctx.font = font(800, S, fam);
     const top = p.pos === 'dol' ? h * 0.8 - lines.length * lh * scaleF : p.pos === 'gora' ? h * 0.12 : h / 2 - lines.length * lh * scaleF / 2;
@@ -524,9 +532,11 @@ const ttHighlight = {
     ctx.globalAlpha = ease.outCubic(seg(i, 0, 0.4)) * (1 - ease.inCubic(o));
     let hiIdx = 0;
     lines.forEach((l, li) => {
-      const lw = l.reduce((s, x) => s + ctx.measureText(x.w).width, 0);
+      const spS = space * scaleF;
+      const lw = l.reduce((s, x) => s + ctx.measureText(x.w).width + (x.sp ? spS : 0), 0);
       let x = (w - lw) / 2; const by = top + li * lh * scaleF + S;
       for (const wd of l) {
+        if (wd.sp) x += spS;
         const ww = ctx.measureText(wd.w).width;
         if (wd.hi && wd.w.trim()) {
           const k = ease.inOutCubic(seg(i, 0.45 + hiIdx * 0.18, 0.85 + hiIdx * 0.18));

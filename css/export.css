@@ -125,6 +125,7 @@ select.kx-input { cursor: pointer; }
 .kx-primary { background: var(--accent); border-color: var(--accent); color: #1a0e08; }
 .kx-primary:hover { filter: brightness(1.08); }
 .kx-btn:disabled { opacity: .45; cursor: default; filter: none; }
+.kx-queue-btn { border-color: color-mix(in srgb, var(--accent-2) 45%, var(--line)); color: var(--accent-2); }
 .kx-busy .kx-form, .kx-busy .kx-presets { pointer-events: none; opacity: .55; }
 
 @media (max-width: 720px) {

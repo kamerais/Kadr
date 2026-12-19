@@ -89,6 +89,32 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
+## Moduły 0.4
+### Śledzenie ruchu – `js/track/*`
+- `clip.trackers = [{id, name, color, w, h, samples:[[s, x, y, conf]]}]` – na klipie wideo; `s` = czas ŹRÓDŁA, `x/y` = środek obiektu jako ułamek klatki źródła (y od góry). Przesunięcie/przycięcie/podział klipu nie psuje ścieżki.
+- Podążanie: `clip.follow = {trackerId, ref:{x,y}}` (cały klip, np. tekst) i `effect.follow = {trackerId, ref}` (obszar efektu z `region` albo maska rysowana). `ref` = punkt śledzenia (px projektu względem środka) w chwili podpięcia; przesunięcie = punkt(t) − ref.
+- `js/track/core.js` (czyste funkcje): `trackerPoint(project, id, t)`, `followOffset(project, clip, localT)`, `effectShift(project, clip, fx, localT)`, `sourceToProject / projectToSource`. Kompozytor dodaje `followOffset` w `placement()` i `effectShift` do `u_x/u_y` efektów obszaru; gizmo i nakładki liczą tak samo.
+- `js/track/tracker.js`: `trackObject({mediaId, box, from, to, step, onProgress, signal})` – NCC z przewidywaniem ruchu, podpikselowo, powolna aktualizacja wzorca; klatki z `getExactFrame` (wstecz paczkami po 24). `sampleColor`, `guessKeyColor` (pipeta kluczowania).
+- `js/track/panel.js`: zakładka inspektora `track` („Śledzenie”), nakładka na podglądzie, `followControl(clipId, effect)` w kartach efektów, `pickPoint(hint)`.
+- Szablon `tag-podazajacy` (Etykieta przy obiekcie) rysuje się względem środka kadru – do podpinania pod śledzenie.
+
+### Kluczowanie i maski – `js/fx/registry.js`, `js/fx/keytools.js`
+- `kluczowanie` (`ui:'key'`): parametry `choke` (zawężenie krawędzi, px), `view` (0 wynik / 1 maska). Pipeta i „Wykryj tło” ustawiają kolor i progi zależne od nasycenia klucza.
+- `maska-rysowana` (`ui:'polymask'`): punkty w `effect.points = [[x, y]]` (ułamek kadru klipu, y od góry), wygładzenie Catmull-Rom (`maskOutline`), do 64 punktów w uniformie `u_pts`. Efekt może mieć `def.uniforms(fx, {clip, localT, shift, w, h})` – kompozytor dokleja wynik do uniformów.
+
+### Multikamera – `js/multicam/*`
+- `project.multicam = [{id, name, trackId, start, duration, angles:[{id, n, name, mediaId, offset, from, to}]}]`; ścieżka programu `role:'multicam'`. Ujęcia to zwykłe klipy mediów z `clip.mc = {groupId, angleId}` (`in = offset + (start − group.start)`), więc silnik i eksport działają bez zmian.
+- `audioLag(peaksA, peaksB, sps)` – korelacja obwiedni dźwięku przez FFT; `buildGroup`, `switchAngle(p, groupId, angleId, t, 'cut'|'replace')`, `speakerPlan` (auto-montaż wg głośności kamer), `dissolveGroup`.
+- Panel lewy `multicam` (strony Montaż i Cięcie): siatka kamer (`<video>` z proxy), klawisze 1–9.
+
+### Tytuły i belki – `js/templates/t-titles.js`, `js/templates/inline.js`
+- Kategorie „Belki” i „Tytuły”: wspólne parametry `font` (sans/serif/cond/mono), `size` (%), `side` (lewo/prawo/srodek/gora), `textColor`.
+- Dwuklik w szablon na podglądzie → `openInlineEditor(clipId, rect)`: pola `text`/`textarea` w dymku, zmiany przez `store.live`, jeden wpis cofania.
+
+### Kolejka renderowania – `js/export/queue.js`
+- `enqueue({opts, fileName, label})` robi migawkę projektu (JSON) – można dalej montować albo zmienić projekt. `exportVideo({project})`, `mixer.renderOffline(from, to, project)`, `mixer.hasAudio(from, to, project)` przyjmują migawkę.
+- Zadania po kolei (`startQueue`, `pauseQueue`, `cancelJob`, `retryJob`, `moveJob`), zapis do folderu (File System Access, bez nadpisywania) albo pobranie. Zdarzenia `queue:changed`, `queue:progress`. Przycisk w pasku górnym (`queueButton`), „Do kolejki” w oknie eksportu.
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.

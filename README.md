@@ -68,6 +68,8 @@ Instalatory budujemy ręcznie, tylko na żądanie – repozytorium nie używa Gi
 - `js/export` – eksport MP4, presety platform, auto-reframe do pionu
 - `js/subs` – napisy z mowy (opcjonalne)
 - `js/proxy` – lżejsze kopie ciężkich plików do podglądu
+- `js/track` – śledzenie ruchu (tekst, maska, rozmycie jadą za obiektem)
+- `js/multicam` – multikamera: synchronizacja po dźwięku, przełączanie kamer
 - `electron/` – powłoka desktopowa
 - `docs/` – kontrakty modułów i plan prac
 

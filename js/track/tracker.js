@@ -159,7 +159,7 @@ export async function trackObject({ mediaId, box, from, to, step, onProgress, si
       if ((i & 3) === 0 || i === times.length - 1) onProgress?.(samples, { i: i + 1, n, s, conf });
     } finally { f.close(); }
   }
-  frames.return?.();
+  await frames.return?.();
   if (dir < 0) samples.reverse();
   return { samples, lost, stopped };
 }
@@ -190,7 +190,6 @@ async function* frameIter(mediaId, times, dir, slot, signal) {
       }
       while (imgs.length) yield imgs.pop();
     } finally { for (const x of imgs) x.close(); }
-    if (imgs.length < chunk.length && !imgs.length && chunk.length) { /* koniec materiału */ }
   }
 }
 

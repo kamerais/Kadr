@@ -138,9 +138,11 @@ export function buildGroup(p, sources, { name = 'Multikamera', audioClips = [] }
     const ns = ref.clip.start + (ac.clip.in || 0) + ac.lag - (ref.clip.in || 0);
     ac.clip.start = +Math.max(0, ns).toFixed(4);
   }
-  // usuń klipy kamer z ich ścieżek
+  // usuń klipy kamer z ich ścieżek; ścieżki opróżnione przez multikamerę znikają (puste z wcześniej zostają)
   const ids = new Set(sources.map(s => s.clip.id));
+  const hadClips = new Set(p.tracks.filter(t => t.clips.length && !audioTracks.includes(t)).map(t => t.id));
   for (const tr of p.tracks) tr.clips = tr.clips.filter(c => !ids.has(c.id));
+  p.tracks = p.tracks.filter(t => !(hadClips.has(t.id) && !t.clips.length && t.role !== 'subtitles'));
   // ścieżka programu na samej górze (pod napisami)
   const prog = createTrack('video', 'Multikamera');
   prog.role = 'multicam';
@@ -220,6 +222,22 @@ export function switchAngle(p, groupId, angleId, t, mode = 'cut') {
     clip.duration = +(t - clip.start).toFixed(5);
     tr.clips.push(right); tr.clips.sort((a, b) => a.start - b.start);
     target = right;
+  }
+  // kamera nie nagrywała w całym ujęciu: nowa kamera tylko tam, gdzie ma obraz (reszta zostaje jak była)
+  const a = group.angles.find(x => x.id === angleId);
+  if (a) {
+    const lo = group.start + a.from, hi = group.start + a.to;
+    if (t < lo - EPS || t >= hi - EPS) return { ok: false, covered: false, outside: true };
+    const splitAt = x => {
+      if (x - target.start <= fr * 0.5 || clipEnd(target) - x <= fr * 0.5) return;
+      const right = makeClip(p, group, target.mc.angleId, x, clipEnd(target) - x, target);
+      target.duration = +(x - target.start).toFixed(5);
+      tr.clips.push(right);
+      return right;
+    };
+    if (target.start < lo - EPS) { const r = splitAt(lo); if (r) target = r; }
+    if (clipEnd(target) > hi + EPS) splitAt(hi);
+    tr.clips.sort((x, y) => x.start - y.start);
   }
   const covered = setClipAngle(p, group, target, angleId);
   mergeSame(tr, groupId);

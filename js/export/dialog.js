@@ -124,7 +124,7 @@ export function openExportDialog(opts = {}) {
     <footer class="kx-foot">
       <span class="kx-foot-info"></span>
       <button type="button" class="kx-btn kx-ghost" data-act="close">Anuluj</button>
-      <button type="button" class="kx-btn" data-act="queue" title="Dodaj do kolejki renderowania i montuj dalej – pliki wyrenderują się po kolei w tle">Do kolejki</button>
+      <button type="button" class="kx-btn kx-ghost kx-queue-btn" data-act="queue" title="Dodaj do kolejki renderowania i montuj dalej – pliki wyrenderują się po kolei w tle">Do kolejki</button>
       <button type="button" class="kx-btn kx-primary" data-act="go">Eksportuj</button>
     </footer>`;
   root.append(overlay);

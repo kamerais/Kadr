@@ -207,7 +207,7 @@ function doSwitch(angleId) {
   if (t < g.start || t >= g.start + g.duration) return toast('Głowica jest poza multikamerą.', { kind: 'warn' });
   let res = null;
   store.update(p => { res = switchAngle(p, g.id, angleId, t, store.playing ? 'cut' : 'replace'); }, 'multicam-switch');
-  if (res && !res.covered && !res.same) toast('Ta kamera nie nagrywała w całym ujęciu – część pokaże stopklatkę.', { kind: 'warn' });
+  if (res?.outside) toast('Ta kamera nie nagrywała w tym miejscu.', { kind: 'warn' });
   flash(angleId);
 }
 function flash(angleId) {
