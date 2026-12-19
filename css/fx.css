@@ -158,6 +158,22 @@
 .kfx-ov-rot { position: absolute; left: 50%; top: calc(100% + 14px); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); border: 2px solid var(--text-0); cursor: grab; }
 .kfx-ov-done { position: fixed; right: 18px; top: 64px; pointer-events: auto; box-shadow: var(--shadow); }
 
+/* LUT (.cube) */
+.kfx-lut-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.kfx-lut-cur { font-weight: 600; color: var(--text-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kfx-luts { display: flex; flex-direction: column; gap: 2px; max-height: 172px; overflow-y: auto; margin-bottom: 8px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-0, rgba(0,0,0,.15)); }
+.kfx-lut { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text-1); text-align: left; cursor: pointer; font: inherit; }
+.kfx-lut:hover { background: var(--bg-2); color: var(--text-0); }
+.kfx-lut.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-0); box-shadow: inset 2px 0 0 var(--accent); }
+.kfx-lut-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kfx-lut-meta { font-size: 10px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.kfx-lut-del { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); cursor: pointer; opacity: 0; }
+.kfx-lut:hover .kfx-lut-del { opacity: 1; }
+.kfx-lut-del:hover { background: var(--bg-3); color: var(--text-0); }
+.kfx-lut-status { font-size: 11px; color: var(--text-2); margin: 2px 0 8px; }
+.kfx-lut-status:empty { display: none; }
+.kfx-lut-status.err { color: var(--warn, #ff7a45); }
+.kfx-disabled { opacity: .4; pointer-events: none; }
 /* podgląd przejścia na żywo w podglądzie programu (js/fx/livepreview.js) */
 .kfx-live-wrap { position: absolute; z-index: 3; pointer-events: none; }
 .kfx-live { display: block; width: 100%; height: 100%; }

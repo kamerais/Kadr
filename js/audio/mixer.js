@@ -7,7 +7,9 @@
 import { bus } from '../core/bus.js';
 import { store } from '../core/store.js';
 import { mediaRegistry } from '../core/media.js';
-import { clipEnd, projectDuration, valueAt } from '../core/model.js';
+import { clipEnd, projectDuration, valueAt, sourceTimeAt, speedAt, hasSpeedRamp } from '../core/model.js';
+import { duckEnvelope, duckSig, scheduleDuck, trackRole } from './ducking.js';
+import { getDenoised, ensureDenoised, forgetDenoised } from './denoise.js';
 import { flattenCompoundAudio } from '../core/compound.js';
 
 const DEFAULT_SR = 48000;
@@ -182,6 +184,18 @@ function trackLevel(track) {
 let soloActive = false;
 const updateSolo = project => { soloActive = project.tracks.some(t => t.solo); };
 
+/** Bufor do odtworzenia klipu: odszumiony, gdy włączono odszumianie i jest gotowy (inaczej oryginał + start liczenia). */
+function clipBuffer(clip) {
+  const buf = buffers.get(clip.mediaId);
+  const dn = clip.audio?.denoise;
+  if (!buf || !dn?.enabled) return buf;
+  const s = dn.strength ?? 0.6;
+  const d = getDenoised(clip.mediaId, s);
+  if (d) return d;
+  ensureDenoised(clip.mediaId, s, buf);
+  return buf;
+}
+const getBuf = id => buffers.get(id) || null;
 // ───────────── szyna ścieżki: głośność/mute/solo → EQ ścieżki → kompresor → panorama → [mierniki] ─────────────
 // track.eq = {on, hpf (Hz, 0 = wył.), low, lowFreq, mid, midFreq, midQ, high, highFreq} (dB / Hz)
 // track.comp = {on, threshold (dB), ratio, attack (s), release (s), makeup (dB)} · track.pan (-1…1)
@@ -252,22 +266,29 @@ export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = 
   const clipNodes = new Map();
   const trackBuses = new Map();
   updateSolo(project);
+  const duck = duckEnvelope(project, getBuf);
   for (const { track, clip } of audibleClips(project)) {
-    const buf = buffers.get(clip.mediaId);
+    const buf = clipBuffer(clip);
     if (!buf) continue;
-    const cs = clip.start, ce = clipEnd(clip), speed = clip.speed || 1;
+    const cs = clip.start, ce = clipEnd(clip), ramp = hasSpeedRamp(clip);
     const segStart = Math.max(fromT, cs), segEnd = Math.min(toT, ce);
     if (segEnd - segStart <= 1e-4) continue;
-    const offset = (clip.in || 0) + (segStart - cs) * speed;
+    const offset = sourceTimeAt(clip, segStart - cs);
     if (offset >= buf.duration) continue;
-    const srcDur = Math.min((segEnd - segStart) * speed, buf.duration - offset);
+    const srcDur = Math.min(sourceTimeAt(clip, segEnd - cs) - offset, buf.duration - offset);
     const when = ctxStart + (segStart - fromT);
 
     let bus_ = trackBuses.get(track.id);
     if (!bus_) { bus_ = makeTrackBus(ctx, track, dest, meters); trackBuses.set(track.id, bus_); }
 
     const src = ctx.createBufferSource();
-    src.buffer = buf; src.playbackRate.value = speed;
+    src.buffer = buf; src.playbackRate.value = speedAt(clip, segStart - cs);
+    if (ramp) {
+      // Rampa prędkości: automatyka playbackRate – pozycja w buforze sama „całkuje” prędkość.
+      const n = Math.max(2, Math.ceil((segEnd - segStart) / KF_STEP) + 1), curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) curve[i] = speedAt(clip, segStart - cs + (segEnd - segStart) * i / (n - 1));
+      try { src.playbackRate.setValueCurveAtTime(curve, Math.max(when, ctx.currentTime), segEnd - segStart); } catch { /* zbyt krótki odcinek */ }
+    }
     const fade = ctx.createGain();
     const level = ctx.createGain();
     const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 200;
@@ -285,9 +306,15 @@ export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = 
       const makeup = ctx.createGain(); makeup.gain.value = dbToGain(6);
       tail.connect(comp); comp.connect(makeup); tail = makeup;
     }
+    // Ściszanie pod mową (ducking) – tylko klipy ścieżek „Muzyka”.
+    let duckNode = null;
+    if (duck && trackRole(project, track) === 'music') {
+      duckNode = ctx.createGain();
+      tail.connect(duckNode); tail = duckNode;
+    }
     tail.connect(pan); pan.connect(bus_);
 
-    const nodes = { src, fade, level, low, mid, high, pan, trackGain: bus_ };
+    const nodes = { src, fade, level, low, mid, high, pan, duck: duckNode, trackGain: bus_ };
     applyClipParams(nodes, clip, track, ctx, false);
 
     // Obwiednia fade in/out (czas projektu → czas kontekstu).
@@ -316,6 +343,7 @@ export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = 
     };
     kfAuto('audio.gainDb', level.gain, dbToGain);
     kfAuto('audio.pan', pan.pan, v => Math.max(-1, Math.min(1, v)));
+    if (duckNode) scheduleDuck(duckNode.gain, duck, segStart, segEnd, toCtx);
 
     if (meters) {
       const split = ctx.createChannelSplitter(2);
@@ -365,9 +393,10 @@ function timingSig(project) {
   for (const { track, clip } of audibleClips(project)) {
     const a = clip.audio || {};
     parts.push([track.id, clip.id, clip.mediaId, clip.start, clip.in, clip.duration, clip.speed, a.fadeIn, a.fadeOut, !!a.compressor,
-      JSON.stringify(clip.keyframes?.['audio.gainDb'] || null), JSON.stringify(clip.keyframes?.['audio.pan'] || null),
-      buffers.get(clip.mediaId) ? 1 : 0].join(':'));
+      JSON.stringify(clip.keyframes?.['audio.gainDb'] || null), JSON.stringify(clip.keyframes?.['audio.pan'] || null), JSON.stringify(clip.keyframes?.speed || null),
+      buffers.get(clip.mediaId) ? 1 : 0, a.denoise?.enabled ? (clipBuffer(clip) === buffers.get(clip.mediaId) ? 'o' : 'd') + (a.denoise.strength ?? 0.6) : '', track.duckRole || ''].join(':'));
   }
+  parts.push('duck=' + duckSig(project, getBuf));
   return parts.join('|');
 }
 
@@ -461,6 +490,9 @@ export const mixer = {
     const project = store.project;
     const sr = projectSR();
     await Promise.all(audibleClips(project).map(({ clip }) => decodeMedia(clip.mediaId)));
+    // eksport czeka na odszumione wersje (podgląd w tym czasie gra oryginał)
+    await Promise.all(audibleClips(project).filter(({ clip }) => clip.audio?.denoise?.enabled && buffers.get(clip.mediaId) && clip.start < to && clipEnd(clip) > from)
+      .map(({ clip }) => ensureDenoised(clip.mediaId, clip.audio.denoise.strength ?? 0.6, buffers.get(clip.mediaId))));
     const length = Math.max(1, Math.ceil((to - from) * sr));
     const off = new OfflineAudioContext({ numberOfChannels: 2, length, sampleRate: sr });
     const { master, limiter } = makeMaster(off);
@@ -525,6 +557,9 @@ export async function initMixer() {
   bus.on('audio:decoded', ({ mediaId }) => {
     if (running && session && audibleClips(store.project).some(({ clip }) => clip.mediaId === mediaId)) startSession(mixer.now());
   });
+  bus.on('audio:denoise', ({ done, mediaId }) => {
+    if (done && running && session && audibleClips(store.project).some(({ clip }) => clip.mediaId === mediaId && clip.audio?.denoise?.enabled)) startSession(mixer.now());
+  });
   // Siatka bezpieczeństwa – gdyby odtwarzacz nie wołał mixer.play/stop bezpośrednio.
   bus.on('playback:state', ({ playing }) => {
     if (playing && !running) mixer.play(store.playhead);
@@ -540,4 +575,4 @@ export async function initMixer() {
 }
 
 /** Usuwa zdekodowany dźwięk z pamięci podręcznej (np. po podmianie pliku). */
-export function forgetMedia(mediaId) { buffers.delete(mediaId); }
+export function forgetMedia(mediaId) { buffers.delete(mediaId); forgetDenoised(mediaId); }

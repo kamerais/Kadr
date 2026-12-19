@@ -1,9 +1,10 @@
 // Składanie klatki projektu w czasie t: zbiera źródła aktywnych klipów (podgląd lub dokładne) i woła kompozytor.
 import { store } from '../core/store.js';
-import { activeVideoClips, clipEnd } from '../core/model.js';
+import { activeVideoClips, clipEnd, sourceTimeAt, speedAt } from '../core/model.js';
 import { compoundOf, subProject, MAX_NEST_DEPTH } from '../core/compound.js';
 import { matteFor } from '../bg/engine.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
+import { preloadProjectLuts } from '../fx/lut.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
 
 let previewComp = null;
@@ -94,7 +95,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   if (!clip.mediaId) return null;
   const m = project.media.find(x => x.id === clip.mediaId);
   if (!m || m.kind === 'audio') return null;
-  const srcT = (clip.in || 0) + Math.max(0, localT) * (clip.speed || 1);
+  const srcT = sourceTimeAt(clip, Math.max(0, localT));
   if (mode === 'exact') {
     // osobny strumień dekodowania tylko gdy to samo medium występuje w tej klatce ponownie
     const n = ctx.mediaUse.get(clip.mediaId) || 0; ctx.mediaUse.set(clip.mediaId, n + 1);
@@ -106,7 +107,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   }
   const f = await getPreviewFrame(clip.mediaId, srcT, {
     clipId: clip.id, mode: mode === 'play' ? (ctx.hold ? 'hold' : 'play') : 'seek',
-    speed: clip.speed || 1, fps: project.fps,
+    speed: speedAt(clip, Math.max(0, localT)), fps: project.fps,
   });
   if (f && m.kind === 'video') f.opaque = true;
   if (f && clip.bgRemove?.enabled) { const mt = await matteFor(clip, f, srcT, mode === 'play' ? 'play' : 'seek'); return mt ? { ...f, matte: mt } : f; }
@@ -217,6 +218,7 @@ async function gather(project, t, mode, parentCtx = null, nested = false) {
 /** Wspólne: zbiera źródła i rysuje kompozytorem. */
 async function renderWith(comp, project, t, mode) {
   await loadRegistries();
+  if (mode === 'exact') await preloadProjectLuts(project); // eksport: LUT-y muszą być gotowe przed pierwszą klatką
   if (mode !== 'exact') beginFrame();
   let g;
   try { g = await gather(project, t, mode); }

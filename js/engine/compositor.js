@@ -2,6 +2,8 @@
 // Przejścia: oba klipy osobno do FBO w rozmiarze projektu, łączone shaderem z TRANSITIONS.
 // Wszystkie tekstury pośrednie: premultiplied alpha, orientacja GL (v=0 = dół obrazu).
 import { valueAt, DEFAULT_COLOR } from '../core/model.js';
+import { stabilizationAt } from './stabilize.js';
+import { getLut, lutStrip } from '../fx/lut.js';
 
 // ───────── rejestry (ładowane defensywnie – silnik działa też bez modułu fx) ─────────
 let FX = null, TPL = null;
@@ -234,6 +236,31 @@ export class Compositor {
     return r.w ? r : null;
   }
 
+  // Pusta tekstura 1×1 (sampler u_lut musi wskazywać na coś innego niż wejście u_src).
+  dummyLut() {
+    if (this._dummyLut) return this._dummyLut;
+    const gl = this.gl, t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t); this._texParams();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    return (this._dummyLut = t);
+  }
+  // Tekstura LUT (pasek N·N × N) dla id; null, gdy dane LUT-a nie są (jeszcze) dostępne.
+  lutTexture(id) {
+    const lut = getLut(id);
+    if (!lut) return null;
+    this.lutTex ||= new Map();
+    let r = this.lutTex.get(id);
+    if (r && r.lut === lut) return r;
+    const gl = this.gl;
+    if (!r) { r = { tex: gl.createTexture(), lut: null, size: 0 }; this.lutTex.set(id, r); }
+    gl.bindTexture(gl.TEXTURE_2D, r.tex); this._texParams();
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lut.size * lut.size, lut.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, lutStrip(lut));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    r.lut = lut; r.size = lut.size;
+    return r;
+  }
+
   // ───────── rysowanie ─────────
   bindTarget(f) {
     const gl = this.gl;
@@ -318,15 +345,21 @@ export class Compositor {
 
   /** Korekcja kolorów + efekty klipu na buforze (premultiplied). Zwalnia wejście, zwraca wynik. */
   fxChain(cur, w, h, clip, localT) {
-    const step = (fs, uniforms) => {
-      const nxt = this.pass(fs, cur.tex, w, h, uniforms);
+    const step = (fs, uniforms, extraTex) => {
+      const nxt = this.pass(fs, cur.tex, w, h, uniforms, extraTex);
       if (nxt) { this.release(cur); cur = nxt; }
     };
     // Korekcja kolorów
     if (FX?.COLOR_SHADER && !(FX.isColorDefault ? safeCall(() => FX.isColorDefault(clip.color), false) : colorIsDefault(clip.color))) {
       let u = {};
       try { u = FX.colorUniforms ? FX.colorUniforms({ ...DEFAULT_COLOR(), ...clip.color }) : {}; } catch (e) { warnOnce('cu', 'colorUniforms błąd', e); }
-      step(FX.COLOR_SHADER, { ...u, u_time: localT });
+      // LUT: tekstura z biblioteki; bez danych (brak / ładowanie) – sam LUT pomijany, reszta korekcji działa
+      let lutTex = null;
+      if (u.u_lutEnabled > 0) {
+        const L = clip.color?.lut?.id ? this.lutTexture(clip.color.lut.id) : null;
+        if (L) { lutTex = { u_lut: L.tex }; u.u_lutSize = L.size; } else u.u_lutEnabled = 0;
+      }
+      step(FX.COLOR_SHADER, { ...u, u_time: localT }, lutTex || { u_lut: this.dummyLut() });
     }
     // Efekty
     for (const fx of clip.effects || []) {
@@ -360,8 +393,15 @@ export class Compositor {
   /** Macierz 3x3 (kolumnowa) mapująca kwadrat [-1,1]² źródła na NDC celu (W×H) wg transformu klipu. */
   placement(clip, localT, sw, sh, W, H) {
     const g = p => +valueAt(clip, 'transform.' + p, localT);
-    const x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
+    let x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
     let s = g('scale'); if (!Number.isFinite(s)) s = 1;
+    // Stabilizacja: treść źródła przesunięta/obrócona o korektę i przybliżona (przed transformem klipu).
+    const stab = clip.stabilize?.enabled ? stabilizationAt(clip, localT) : null;
+    if (stab) {
+      rot += stab.da; s *= stab.zoom;
+      const f2 = Math.min(W / sw, H / sh) * s, vx = stab.dx * sw * f2, vy = stab.dy * sh * f2;
+      x += Math.cos(rot) * vx - Math.sin(rot) * vy; y += Math.sin(rot) * vx + Math.cos(rot) * vy;
+    }
     const fit = Math.min(W / sw, H / sh) * s;
     const hw = sw * fit / 2, hh = sh * fit / 2; // pół-wymiary w px
     const c = Math.cos(rot), si = Math.sin(rot);

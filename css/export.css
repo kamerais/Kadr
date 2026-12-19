@@ -178,3 +178,33 @@ select.kx-input { cursor: pointer; }
 .kx-q-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
 .kx-queue li.ok .kx-q-bar i { background: var(--accent-2); }
 .kx-queue li.err .kx-q-st { color: var(--danger); }
+/* odszumianie – wybór siły */
+.ka-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.ka-seg-btn { font: 500 11.5px var(--font); color: var(--text-1); background: var(--bg-2); border: 0; border-left: 1px solid var(--line); padding: 5px 9px; cursor: pointer; }
+.ka-seg-btn:first-child { border-left: 0; }
+.ka-seg-btn.on { color: var(--text-0); background: color-mix(in srgb, var(--accent-2) 22%, var(--bg-2)); }
+.ka-seg-btn:disabled { opacity: .45; cursor: default; }
+.ka-row > .ka-seg { grid-column: 2 / 4; justify-self: start; }
+
+/* rozdziały YouTube ze znaczników */
+.kx-chapbox { display: none; }
+.kx-show-chap .kx-chapbox { display: flex; }
+.kx-chapbox .kx-check { white-space: normal; }
+.kx-chap-pre { display: none; margin: 0; padding: 7px 10px; max-height: 120px; overflow: auto; background: var(--bg-0); border: 1px solid var(--line); border-radius: 6px; font: 11.5px/1.5 var(--mono); color: var(--text-0); white-space: pre-wrap; }
+.kx-chap-probs { display: none; list-style: none; margin: 0; padding: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.kx-chap-on .kx-chap-pre, .kx-chap-on .kx-chap-probs { display: block; }
+.kx-chap-probs li.error { color: #ffb0bd; }
+.kx-chap-probs li + li { margin-top: 2px; }
+.kx-chap-warn { color: var(--warn); }
+
+/* klucze animacji głośności / panoramy */
+.ka-row.ka-kfrow { grid-template-columns: 82px 1fr 64px auto; }
+.ka-kf { display: inline-flex; gap: 1px; }
+.ka-kfbtn { width: 18px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 12px; line-height: 20px; }
+.ka-kfbtn:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
+.ka-kfbtn:disabled { opacity: .3; cursor: default; }
+.ka-kfbtn.dia { font-size: 11px; }
+.ka-kfbtn.dia.has { color: var(--text-0); }
+.ka-kfbtn.dia.on { color: var(--accent); }
+.ka-kfrow.animated .ka-label { color: var(--accent); }
+.ka-hint { margin: 2px 0 0; font-size: 11px; color: var(--text-2); line-height: 1.4; }

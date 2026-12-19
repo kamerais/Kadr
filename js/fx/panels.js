@@ -6,6 +6,7 @@ import { uid } from '../core/ids.js';
 import { DEFAULT_COLOR } from '../core/model.js';
 import { COLOR_PARAMS, EFFECTS, EFFECT_CATEGORIES, TRANSITIONS, LOOKS, defaultEffectParams, DEFAULT_TRANSITION_DURATION } from './registry.js';
 import { drawThumb, animateThumb } from './thumbs.js';
+import { listLuts, importCubeFile, deleteLut, isBuiltin } from './lut.js';
 
 // ------------------------------------------------------------------ narzędzia
 let cssDone = false;
@@ -288,12 +289,61 @@ export function renderColorPanel(el, clip) {
     sl('tint', { track: 'linear-gradient(90deg,#41c77a,#9aa3b5 50%,#e05ad1)' })]));
   root.append(section('col:color', 'Kolor', [
     sl('saturation', { track: 'linear-gradient(90deg,#8a8f9a,#c9a35a 60%,#ff5d3a)' }), sl('vibrance'), sl('vignette')]));
+  root.append(lutSection(id, color.lut));
   root.append(section('col:scope', 'Podgląd sygnału', scopeWidget()));
 
   const grid = h('div.kfx-looks');
   grid.append(lookTile(null, 'Brak', !clip.look, () => applyLook(id, null)));
   for (const l of LOOKS) grid.append(lookTile(l.id, l.label, clip.look === l.id, () => applyLook(id, l.id)));
   root.append(section('col:looks', 'Looki', grid));
+}
+// ------------------------------------------------------------------ LUT (.cube)
+function lutSection(id, lut) {
+  const on = !!(lut?.id && lut.enabled !== false);
+  const list = h('div.kfx-luts');
+  const status = h('div.kfx-lut-status');
+  const fileIn = h('input', { type: 'file', accept: '.cube', multiple: true, style: { display: 'none' } });
+  const setLut = (patch) => discrete(id, c => {
+    const cur = c.color.lut || { id: null, name: '', strength: 1, enabled: true };
+    c.color.lut = { ...cur, ...patch };
+    if (!c.color.lut.id) c.color.lut = null;
+  }, 'color');
+  fileIn.addEventListener('change', async () => {
+    const files = [...fileIn.files]; fileIn.value = '';
+    let last = null;
+    for (const f of files) {
+      try { last = await importCubeFile(f); }
+      catch (e) { status.textContent = `„${f.name}”: ${e.message}`; status.className = 'kfx-lut-status err'; }
+    }
+    if (last) setLut({ id: last.id, name: last.name, enabled: true, strength: lut?.strength ?? 1 });
+  });
+  const strength = slider({ label: 'Siła', min: 0, max: 1, step: 0.01, value: lut?.strength ?? 1, def: 1,
+    ...(() => { const g = gesture(id, (c, v) => { if (c.color.lut) c.color.lut = { ...c.color.lut, strength: v }; }); return { onStart: () => g.start(), onInput: v => g.input(v), onCommit: () => g.commit() }; })() });
+  if (!lut?.id) strength.classList.add('kfx-disabled');
+  const fill = async () => {
+    const all = await listLuts();
+    list.replaceChildren(
+      h('button.kfx-lut' + (!lut?.id ? '.on' : ''), { type: 'button', onclick: () => setLut({ id: null }) }, h('span.kfx-lut-name', 'Brak')),
+      ...all.map(l => h('div.kfx-lut' + (lut?.id === l.id ? '.on' : ''), {
+        role: 'button', tabindex: 0, title: `${l.name} · ${l.size}³${l.builtin ? ' · wbudowany' : ''}`,
+        onclick: () => setLut({ id: l.id, name: l.name, enabled: true }),
+      }, h('span.kfx-lut-name', l.name), h('span.kfx-lut-meta', l.builtin ? 'wbud.' : l.size + '³'),
+      l.builtin ? null : h('button.kfx-lut-del', { type: 'button', title: 'Usuń z biblioteki', onclick: async e => {
+        e.stopPropagation(); await deleteLut(l.id); if (lut?.id === l.id) setLut({ id: null }); else fill();
+      } }, ico('x', 11)))));
+    if (lut?.id && !isBuiltin(lut.id) && !all.some(l => l.id === lut.id)) {
+      status.textContent = `Brak LUT-a „${lut.name || lut.id}” w bibliotece – klip jest renderowany bez niego. Wczytaj plik ponownie.`;
+      status.className = 'kfx-lut-status err';
+    }
+  };
+  fill();
+  return section('col:lut', 'LUT', [
+    h('div.kfx-lut-top', h('span.kfx-lut-cur', lut?.id ? (lut.name || 'LUT') : 'Bez LUT-a'),
+      lut?.id ? toggle(on, v => setLut({ enabled: v }), 'Włącz / wyłącz LUT') : null),
+    list, strength, status,
+    h('button.kfx-btn', { type: 'button', title: 'Wczytaj LUT-y z plików .cube (3D lub 1D, do 65³) – trafią do biblioteki', onclick: () => fileIn.click() }, ico('plus', 13), 'Wczytaj .cube…'),
+    fileIn,
+  ]);
 }
 function lookTile(lookId, label, active, onClick) {
   const cv = h('canvas.kfx-thumb');
