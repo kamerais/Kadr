@@ -16,7 +16,7 @@ const TABS = [
   { id: 'audio', label: 'Audio', icon: 'speaker' },
   { id: 'template', label: 'Szablon', icon: 'template' },
 ];
-let root, tabsEl, headEl, bodyEl, active = 'image', lastClipId = null;
+let root, tabsEl, headEl, bodyEl, active = 'image', lastClipId = null, pref = null; // pref – zakładka preferowana przez bieżącą stronę
 let kfRows = [];
 
 export function initInspector(el) {
@@ -32,7 +32,7 @@ export function initInspector(el) {
     render();
   });
   bus.on('playhead:changed', refreshKf);
-  bus.on('ui:inspector-tab', ({ tab }) => { active = tab; render(); });
+  bus.on('ui:inspector-tab', ({ tab, prefer }) => { if (prefer) pref = tab || null; if (tab) active = tab; render(); });
   render();
 }
 
@@ -69,6 +69,7 @@ function render() {
     return;
   }
   const tabs = tabsFor(clip, f.track);
+  if (pref && lastClipId !== clip.id && tabs.includes(pref)) active = pref;
   if (!tabs.includes(active)) active = clip.type === 'template' && lastClipId !== clip.id ? 'template' : tabs[0];
   const kindIc = clip.type === 'template' ? 'template' : f.track.kind === 'audio' ? 'music' : 'film';
   const more = store.selection.length > 1 ? h('span.insp-badge', `+${store.selection.length - 1}`) : null;

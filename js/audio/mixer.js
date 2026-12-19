@@ -98,7 +98,7 @@ function applyClipParams(nodes, clip, track, ctx, smooth) {
   set(nodes.low.gain, a.eq?.low ?? 0);
   set(nodes.mid.gain, a.eq?.mid ?? 0);
   set(nodes.high.gain, a.eq?.high ?? 0);
-  set(nodes.trackGain.gain, track.muted ? 0 : 1);
+  set(nodes.trackGain.gain, trackLevel(track));
 }
 
 /**
@@ -106,10 +106,20 @@ function applyClipParams(nodes, clip, track, ctx, smooth) {
  * Czas projektu fromT odpowiada czasowi kontekstu ctxStart.
  * Zwraca {sources, clipNodes: Map(clipId → nodes), trackBuses: Map(trackId → GainNode)}.
  */
+/** Poziom szyny ścieżki: wyciszenie, solo (track.solo na dowolnej ścieżce) i głośność ścieżki track.gainDb. */
+function trackLevel(track) {
+  if (track.muted) return 0;
+  if (soloActive && !track.solo) return 0;
+  return dbToGain(track.gainDb ?? 0);
+}
+let soloActive = false;
+const updateSolo = project => { soloActive = project.tracks.some(t => t.solo); };
+
 export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = false } = {}) {
   const sources = [];
   const clipNodes = new Map();
   const trackBuses = new Map();
+  updateSolo(project);
   for (const { track, clip } of audibleClips(project)) {
     const buf = buffers.get(clip.mediaId);
     if (!buf) continue;
@@ -122,7 +132,7 @@ export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = 
     const when = ctxStart + (segStart - fromT);
 
     let bus_ = trackBuses.get(track.id);
-    if (!bus_) { bus_ = ctx.createGain(); bus_.gain.value = track.muted ? 0 : 1; bus_.connect(dest); trackBuses.set(track.id, bus_); }
+    if (!bus_) { bus_ = ctx.createGain(); bus_.gain.value = trackLevel(track); bus_.connect(dest); trackBuses.set(track.id, bus_); }
 
     const src = ctx.createBufferSource();
     src.buffer = buf; src.playbackRate.value = speed;
@@ -329,7 +339,8 @@ export const mixer = {
   },
   /** Czy projekt zawiera słyszalne klipy w przedziale. */
   hasAudio(from = 0, to = Infinity) {
-    return audibleClips(store.project).some(({ clip, track }) => !track.muted && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
+    updateSolo(store.project);
+    return audibleClips(store.project).some(({ clip, track }) => trackLevel(track) > 0 && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
   },
   get context() { return ctx; },
 };
@@ -339,6 +350,7 @@ function onProjectChanged({ reason } = {}) {
   if (reason === 'load' || reason === 'import') decodeAllKnown();
   if (!running || !session) return;
   const project = store.project;
+  updateSolo(project);
   const sig = timingSig(project);
   if (sig === session.sig) {
     // Tylko parametry (gain/pan/EQ/mute) – aktualizacja na żywo bez przerwy w dźwięku.

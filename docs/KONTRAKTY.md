@@ -8,11 +8,13 @@ Wygląd: oryginalny styl "Kadr" (tokeny w `css/tokens.css`), NIE kopia DaVinci R
 Teksty interfejsu po polsku.
 
 ## Rdzeń (gotowy, nie zmieniaj sygnatur)
-- `js/core/bus.js` – `bus.on/off/emit`. Zdarzenia: `project:changed {reason}`, `selection:changed {clipIds}`, `playhead:changed {t}`, `playback:state {playing}`, `media:added {media}`, `render:request`.
+- `js/core/bus.js` – `bus.on/off/emit`. Zdarzenia: `project:changed {reason}`, `selection:changed {clipIds}`, `playhead:changed {t}`, `playback:state {playing}`, `media:added {media}`, `render:request`, `ui:page {page}` (zmiana strony), `ui:home {open}` (ekran projektów), `projects:changed {id}` (biblioteka projektów), `ui:inspector-tab {tab, prefer}`.
+- `js/engine/render.js` – `onPreviewDrawn(fn(canvas,{playing}))`: wołane zaraz po narysowaniu klatki podglądu (miniatury, wektoroskopy – `js/ui/snapshot.js`).
 - `js/core/store.js` – `store.project`, `store.selection`, `store.playhead`, `store.playing`.
   Mutacje: `store.update(fn, reason)` (z undo), dla gestów/suwaków: `store.beginGesture()` → wiele `store.live(fn)` → `store.commitGesture()`.
   `store.undo/redo/load/select/setPlayhead/findClip/selectedClip`.
 - `js/core/model.js` – `createProject, createTrack, createClip, DEFAULT_COLOR, DEFAULT_TRANSFORM, DEFAULT_AUDIO, clipEnd, projectDuration, valueAt(clip, path, localT), activeVideoClips(project, t)`.
+  Ścieżka może mieć `gainDb` (głośność ścieżki, domyślnie 0) i `solo` (mikser na stronie Audio).
   Ścieżki: kolejność w `project.tracks` = kolejność na ekranie od góry; wideo wyżej = na wierzchu.
   Klip: `{id, type:'media'|'template', mediaId, templateId, params, start, in, duration, speed, name, transform{x,y,scale,rotation,opacity}, color{...}, effects[{id,type,enabled,params}], transitionIn{type,duration}|null, keyframes{path:[{t,v,ease}]}, audio{gainDb,pan,fadeIn,fadeOut,eq{low,mid,high},compressor,mute}}`.
   transform.x/y w pikselach projektu względem środka; scale 1 = dopasowanie (contain) do kadru.

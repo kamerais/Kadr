@@ -13,11 +13,24 @@ import { initInspector } from './inspector.js';
 import { renderMediaPanel, importAndReport, openImport } from './mediapanel.js';
 import { initShortcuts, SHORTCUTS } from './shortcuts.js';
 import { openNewProjectDialog, openProjectSettings, saveProject, openProject, initPersistence, ensureProjectFields } from './project.js';
+import { PAGES, pageById, buildPageBar } from './pages.js';
+import { initHome, openHome } from './home.js';
+import { initSnapshot } from './snapshot.js';
 
-const LAYOUT_KEY = 'kadr.layout.v1';
-const layout = Object.assign({ left: 300, right: 330, tl: 300, safe: false, leftTab: 'media' }, safeParse(localStorage.getItem(LAYOUT_KEY)));
+const LAYOUT_KEY = 'kadr.layout.v2';
+const layout = loadLayout();
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+function loadLayout() {
+  const l = Object.assign({ safe: false, page: 'edit', pages: {} }, safeParse(localStorage.getItem(LAYOUT_KEY)));
+  const old = safeParse(localStorage.getItem('kadr.layout.v1')); // rozmiary z 0.1 → strona Montaż
+  if (old.left && !l.pages.edit) l.pages.edit = { left: old.left, right: old.right, tl: old.tl, leftTab: old.leftTab };
+  if (old.safe != null && !localStorage.getItem(LAYOUT_KEY)) l.safe = old.safe;
+  return l;
+}
 const saveLayout = () => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+const curPage = () => pageById(layout.page);
+/** Rozmiary paneli bieżącej strony (każda strona pamięta własne). */
+const pl = () => (layout.pages[layout.page] ||= { ...curPage().size });
 
 export async function initUI({ caps = {} } = {}) {
   ensureProjectFields(store.project);
@@ -27,6 +40,7 @@ export async function initUI({ caps = {} } = {}) {
   buildSplitters(app);
   buildTopbar(document.getElementById('topbar'), caps);
   buildLeftPanel(document.getElementById('left-panel'));
+  buildPageBar(document.getElementById('pagebar'), { onSwitch: switchPage, getPage: curPage, onExport: openExport });
   buildViewer();
   initGizmo();
   initTranscodeCheck();
@@ -36,39 +50,77 @@ export async function initUI({ caps = {} } = {}) {
   buildStatusbar(document.getElementById('statusbar'));
   initShortcuts();
   initFileDrop();
+  initSnapshot();
+  initHome();
+  addEventListener('keydown', e => {
+    // Shift+1…6 – przełączanie stron (jak klawisze stron w dużych montażówkach)
+    if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || document.querySelector('#modal-root .k-backdrop, .home:not([hidden])')) return;
+    const m = /^Digit([1-9])$/.exec(e.code);
+    const pg = m && PAGES[+m[1] - 1];
+    if (pg) { e.preventDefault(); switchPage(pg.id); }
+  });
   bus.on('project:changed', ({ reason }) => {
     if (reason === 'undo' || reason === 'redo' || reason === 'load') {
       const ids = store.selection.filter(id => store.findClip(id));
       if (ids.length !== store.selection.length) store.select(ids);
     }
   });
+  applyPageToInspector();
   await transportReady;
-  initPersistence();
-  window.__kadrUI = { timeline, transport };
+  await initPersistence();
+  window.__kadrUI = { timeline, transport, switchPage };
+  openHome(); // ekran projektów na starcie
+}
+const isTypingTarget = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+// ---------------- strony ----------------
+export function switchPage(id) {
+  const pg = pageById(id);
+  if (pg.id === layout.page) return;
+  layout.page = pg.id; saveLayout();
+  const app = document.getElementById('app');
+  app.dataset.page = pg.id;
+  app.classList.remove('page-anim'); void app.offsetWidth; app.classList.add('page-anim');
+  applyLayout();
+  buildLeftPanel(document.getElementById('left-panel'));
+  applyPageToInspector();
+  bus.emit('ui:page', { page: pg.id });
+  bus.emit('render:request');
+}
+function applyPageToInspector() {
+  const pg = curPage();
+  bus.emit('ui:inspector-tab', { tab: pg.inspTab, prefer: true });
 }
 
 // ---------------- układ + rozdzielacze ----------------
 function applyLayout() {
-  const s = document.documentElement.style;
-  s.setProperty('--left-w', layout.left + 'px');
-  s.setProperty('--insp-w', layout.right + 'px');
-  s.setProperty('--tl-h', layout.tl + 'px');
+  const s = document.documentElement.style, pg = curPage(), sz = pl();
+  const hasLeft = pg.left.length > 0;
+  s.setProperty('--left-w', hasLeft ? sz.left + 'px' : '0px');
+  s.setProperty('--sl-w', hasLeft ? '5px' : '0px');
+  s.setProperty('--insp-w', pg.insp ? sz.right + 'px' : '0px');
+  s.setProperty('--sr-w', pg.insp ? '5px' : '0px');
+  s.setProperty('--tl-h', sz.tl + 'px');
+  const app = document.getElementById('app');
+  app.dataset.page = pg.id;
+  app.classList.toggle('no-left', !hasLeft);
+  app.classList.toggle('no-insp', !pg.insp);
 }
 function buildSplitters(app) {
   const mk = (id, dir, onDrag) => {
     const el = h(`div.splitter.${dir}#${id}`, { role: 'separator', 'aria-orientation': dir === 'v' ? 'vertical' : 'horizontal', tabindex: -1 }, h('span.splitter-grip'));
     el.addEventListener('pointerdown', e => {
       e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('active'); document.body.classList.add('resizing-' + dir);
-      const start = { x: e.clientX, y: e.clientY, ...layout };
+      const start = { x: e.clientX, y: e.clientY, ...pl() };
       const mv = ev => { onDrag(ev.clientX - start.x, ev.clientY - start.y, start); applyLayout(); };
       const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.classList.remove('active'); document.body.classList.remove('resizing-' + dir); saveLayout(); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
     });
     app.append(el);
   };
-  mk('split-left', 'v', (dx, dy, s) => { layout.left = clamp(s.left + dx, 220, innerWidth * 0.4); });
-  mk('split-right', 'v', (dx, dy, s) => { layout.right = clamp(s.right - dx, 260, innerWidth * 0.4); });
-  mk('split-tl', 'h', (dx, dy, s) => { layout.tl = clamp(s.tl - dy, 150, innerHeight - 260); });
+  mk('split-left', 'v', (dx, dy, s) => { pl().left = clamp(s.left + dx, 220, innerWidth * 0.45); });
+  mk('split-right', 'v', (dx, dy, s) => { pl().right = clamp(s.right - dx, 260, innerWidth * 0.4); });
+  mk('split-tl', 'h', (dx, dy, s) => { pl().tl = clamp(s.tl - dy, 150, innerHeight - 300); });
 }
 
 // ---------------- pasek górny ----------------
@@ -83,11 +135,12 @@ function buildTopbar(el, caps) {
   const badge = (on, label, tip) => h('span.cap', { class: on ? 'on' : 'off', title: `${tip}: ${on ? 'dostępne' : 'niedostępne w tej przeglądarce'}` }, h('i'), label);
   const exportB = button('Eksportuj', openExport, { variant: 'primary', icon: 'export' });
   el.replaceChildren(
-    h('div.tb-brand', h('span.tb-logo', icon('logo', 22)), h('span.tb-word', 'Kadr')),
+    h('button.tb-brand', { type: 'button', title: 'Projekty – ekran startowy', on: { click: () => openHome() } }, h('span.tb-logo', icon('logo', 22)), h('span.tb-word', 'Kadr')),
     h('div.tb-divider'),
     h('div.tb-project', nameIn, cat, iconButton('settings', openProjectSettings, { title: 'Ustawienia projektu', size: 16 })),
     h('div.tb-spacer'),
     h('div.tb-group',
+      button('Projekty', () => openHome(), { variant: 'ghost', icon: 'grid', title: 'Wszystkie projekty' }),
       button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
       button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' })),
@@ -114,30 +167,33 @@ function showShortcuts() {
 }
 
 // ---------------- lewy panel ----------------
+const LEFT_TABS = {
+  media: { label: 'Media', icon: 'film', mount: pane => renderMediaPanel(pane) },
+  templates: { label: 'Szablony', icon: 'template', mount: pane => mountExternal(pane, '../templates/panel.js', 'renderTemplateLibrary') },
+  fx: { label: 'Efekty', icon: 'sparkles', mount: pane => mountExternal(pane, '../fx/panels.js', 'renderFxLibrary') },
+  scopes: { label: 'Wektoroskopy', icon: 'scope', mount: pane => mountExternal(pane, './scopes.js', 'renderScopes') },
+  mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
+};
 function buildLeftPanel(el) {
-  const tabs = [
-    { id: 'media', label: 'Media', icon: 'film' },
-    { id: 'templates', label: 'Szablony', icon: 'template' },
-    { id: 'fx', label: 'Efekty', icon: 'sparkles' },
-  ];
+  const ids = curPage().left;
+  if (!ids.length) { el.replaceChildren(); return; }
   const body = h('div.lp-body');
   const bar = h('div.lp-tabs', { role: 'tablist' });
   const show = id => {
-    layout.leftTab = id; saveLayout();
+    pl().leftTab = id; saveLayout();
     bar.querySelectorAll('.lp-tab').forEach(b => { b.classList.toggle('on', b.dataset.id === id); b.setAttribute('aria-selected', b.dataset.id === id); });
     const pane = h('div.lp-pane');
     body.replaceChildren(pane);
-    if (id === 'media') renderMediaPanel(pane);
-    else if (id === 'templates') mountExternal(pane, '../templates/panel.js', 'renderTemplateLibrary');
-    else mountExternal(pane, '../fx/panels.js', 'renderFxLibrary');
+    LEFT_TABS[id].mount(pane);
   };
-  for (const t of tabs) {
-    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id: t.id } }, icon(t.icon, 15), h('span', t.label));
-    b.addEventListener('click', () => show(t.id));
+  for (const id of ids) {
+    const t = LEFT_TABS[id];
+    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id } }, icon(t.icon, 15), h('span', t.label));
+    b.addEventListener('click', () => show(id));
     bar.append(b);
   }
   el.replaceChildren(bar, body);
-  show(tabs.some(t => t.id === layout.leftTab) ? layout.leftTab : 'media');
+  show(ids.includes(pl().leftTab) ? pl().leftTab : ids[0]);
 }
 
 // ---------------- podgląd ----------------
