@@ -14,9 +14,9 @@ import { toast } from './widgets.js';
  */
 export const PAGES = [
   { id: 'edit', label: 'Montaż', icon: 'film', desc: 'Pełny warsztat: media, oś czasu i inspektor',
-    left: ['media', 'templates', 'fx', 'subs'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
+    left: ['media', 'templates', 'fx', 'subs', 'multicam'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
   { id: 'cut', label: 'Cięcie', icon: 'razor', desc: 'Szybkie cięcie – duży podgląd, media i oś czasu',
-    left: ['media'], insp: false, inspTab: null, size: { left: 280, right: 330, tl: 280 } },
+    left: ['media', 'multicam'], insp: false, inspTab: null, size: { left: 280, right: 330, tl: 280 } },
   { id: 'color', label: 'Kolor', icon: 'color', desc: 'Korekcja i looki z wektoroskopami na żywo',
     left: ['scopes', 'fx'], insp: true, inspTab: 'color', size: { left: 360, right: 360, tl: 210 } },
   { id: 'audio', label: 'Audio', icon: 'speaker', desc: 'Mikser ścieżek, głośność, EQ i fade klipów',

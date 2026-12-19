@@ -180,6 +180,7 @@ const LEFT_TABS = {
   scopes: { label: 'Wektoroskopy', icon: 'scope', mount: pane => mountExternal(pane, './scopes.js', 'renderScopes') },
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
   subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
+  multicam: { label: 'Multikamera', icon: 'multicam', mount: pane => mountExternal(pane, '../multicam/panel.js', 'renderMulticamPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;

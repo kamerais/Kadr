@@ -225,7 +225,7 @@ const REGION_PARAMS = (d) => [
 function fx(type, label, category, params, body, extra = {}) {
   const uniforms = params.map(p => `uniform float u_${p.key};`).join('\n');
   const frag = HEAD + uniforms + '\n' + LIB + SRC_LIB + (extra.region ? REGION_LIB : '') + body;
-  return { type, label, category, params, frag, ...(extra.animated ? { animated: true } : {}), ...(extra.region ? { region: true } : {}), ...(extra.desc ? { desc: extra.desc } : {}) };
+  return { type, label, category, params, frag, ...(extra.ui ? { ui: extra.ui } : {}), ...(extra.animated ? { animated: true } : {}), ...(extra.region ? { region: true } : {}), ...(extra.desc ? { desc: extra.desc } : {}) };
 }
 
 const EFFECT_LIST = [
@@ -502,28 +502,75 @@ void main() {
     ...colorP('key', 'Kolor klucza', [0.1, 0.85, 0.2]),
     P('similarity', 'Podobieństwo', 0, 1, 0.001, 0.4), P('smoothness', 'Wygładzenie', 0.001, 0.5, 0.001, 0.08),
     P('spill', 'Usuwanie przebarwień', 0.001, 1, 0.001, 0.1),
+    P('choke', 'Zawężenie krawędzi', 0, 8, 0.1, 0, { unit: 'px' }),
+    P('view', 'Podgląd', 0, 1, 1, 0, { options: ['Wynik', 'Maska'] }),
   ], `
 vec2 cbcr(vec3 c) { return vec2(dot(c, vec3(-0.1146, -0.3854, 0.5)), dot(c, vec3(0.5, -0.4542, -0.0458))); }
+float kdist(vec2 uv, vec2 key) { return distance(cbcr(unpremul(texture(u_src, uv)).rgb), key); }
+float kmask(float dist) { return pow(clamp((dist - u_similarity) / u_smoothness, 0.0, 1.0), 1.5); }
 void main() {
   vec4 s = unpremul(texture(u_src, v_uv));
   vec2 key = cbcr(vec3(u_keyR, u_keyG, u_keyB));
   vec2 t = 1.0 / u_res;
   float dist = distance(cbcr(s.rgb), key) * 0.6;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv + vec2(t.x, 0.0))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv - vec2(t.x, 0.0))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv + vec2(0.0, t.y))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv - vec2(0.0, t.y))).rgb), key) * 0.1;
-  float base = dist - u_similarity;
-  float mask = pow(clamp(base / u_smoothness, 0.0, 1.0), 1.5);
-  float spill = pow(clamp(base / u_spill, 0.0, 1.0), 1.5);
+  dist += kdist(v_uv + vec2(t.x, 0.0), key) * 0.1;
+  dist += kdist(v_uv - vec2(t.x, 0.0), key) * 0.1;
+  dist += kdist(v_uv + vec2(0.0, t.y), key) * 0.1;
+  dist += kdist(v_uv - vec2(0.0, t.y), key) * 0.1;
+  float mask = kmask(dist);
+  // zawężenie: najmniejsza maska w otoczeniu (zjada zielony rąbek wokół włosów i ramion)
+  if (u_choke > 0.01) {
+    vec2 r = vec2(u_choke * pxs()) * t;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      mask = min(mask, kmask(kdist(v_uv + vec2(cos(a), sin(a)) * r, key)));
+    }
+  }
+  float spill = pow(clamp((dist - u_similarity) / u_spill, 0.0, 1.0), 1.5);
   float y = dot(s.rgb, LUMA);
   s.rgb = mix(vec3(y), s.rgb, spill);
+  if (u_view > 0.5) { outColor = vec4(vec3(mask * s.a), 1.0); return; }
   s.a *= mask;
   outColor = premul(s);
-}`, { desc: 'Usuwa tło w wybranym kolorze (zielone/niebieskie tło).' }),
+}`, { ui: 'key', desc: 'Usuwa tło w wybranym kolorze (zielone/niebieskie tło). Pipeta pobiera kolor z kadru.' }),
 
   fx('maska', 'Maska kształtu', 'efekt', REGION_PARAMS({ w: 0.5, h: 0.7, feather: 0.05 }), `
 void main() { outColor = texture(u_src, v_uv) * regionMask(v_uv); }`, { region: true, desc: 'Zostawia tylko prostokąt/elipsę z miękką krawędzią (lub odwrotnie).' }),
+
+  fx('maska-rysowana', 'Maska rysowana', 'efekt', [
+    P('feather', 'Wtapianie', 0, 0.2, 0.001, 0.02),
+    P('expand', 'Rozszerzenie', -0.1, 0.1, 0.001, 0, { unit: '' }),
+    P('smooth', 'Krawędź', 0, 1, 1, 1, { options: ['Proste odcinki', 'Gładka'] }),
+    P('invert', 'Odwróć', 0, 1, 1, 0, { options: ['Nie', 'Tak'] }),
+  ], `
+uniform vec2 u_pts[64];
+uniform float u_n;
+float sdPoly(vec2 p) {
+  int n = int(u_n);
+  float d = 1e9, sg = 1.0;
+  vec2 vj = u_pts[n - 1];
+  for (int i = 0; i < 64; i++) {
+    if (i >= n) break;
+    vec2 vi = u_pts[i];
+    vec2 e = vj - vi, w = p - vi;
+    vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-9), 0.0, 1.0);
+    d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= vi.y, p.y < vj.y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) sg = -sg;
+    vj = vi;
+  }
+  return sg * sqrt(d);
+}
+void main() {
+  vec4 s = texture(u_src, v_uv);
+  if (u_n < 2.5) { outColor = s; return; }
+  vec2 p = vec2(v_uv.x * aspect(), 1.0 - v_uv.y);
+  float d = sdPoly(p) - u_expand;
+  float f = max(u_feather, 0.0008);
+  float m = 1.0 - smoothstep(-f, f, d);
+  if (u_invert > 0.5) m = 1.0 - m;
+  outColor = s * m;
+}`, { ui: 'polymask', desc: 'Dowolny kształt narysowany punktami na podglądzie – wycina osobę, okno, przedmiot. Może jechać za śledzonym obiektem.' }),
 
   fx('rozmycie-obszaru', 'Rozmycie obszaru', 'efekt', [
     ...REGION_PARAMS({ w: 0.22, h: 0.45, feather: 0.04 }),
@@ -556,6 +603,31 @@ void main() {
 ];
 
 export const EFFECTS = Object.fromEntries(EFFECT_LIST.map(e => [e.type, e]));
+// Maska rysowana: punkty (effect.points: [[x, y]] – ułamek kadru klipu, y od góry) → wygładzony wielokąt w uniformie.
+EFFECTS['maska-rysowana'].uniforms = (fx, { shift, w, h } = {}) => maskPolygonUniforms(fx, shift, w && h ? w / h : 16 / 9);
+const MAX_PTS = 64;
+/** Punkty maski po wygładzeniu (Catmull-Rom, zamknięta), w ułamkach kadru – wspólne dla shadera i edytora. */
+export function maskOutline(points, smooth = true) {
+  const n = points?.length || 0;
+  if (n < 3 || !smooth) return (points || []).slice(0, MAX_PTS);
+  const per = Math.max(1, Math.floor(MAX_PTS / n)), out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = points[(i - 1 + n) % n], p1 = points[i], p2 = points[(i + 1) % n], p3 = points[(i + 2) % n];
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  return out.slice(0, MAX_PTS);
+}
+function maskPolygonUniforms(fx, shift, asp) {
+  const pts = maskOutline(fx.points || [], (fx.params?.smooth ?? 1) > 0.5);
+  const arr = new Float32Array(MAX_PTS * 2);
+  const sx = shift?.x || 0, sy = shift?.y || 0;
+  pts.forEach((p, i) => { arr[i * 2] = (p[0] + sx) * asp; arr[i * 2 + 1] = p[1] + sy; });
+  return { u_pts: arr, u_n: pts.length };
+}
 export const EFFECT_CATEGORIES = { filtr: 'Filtry', efekt: 'Efekty', stylizacja: 'Stylizacje' };
 
 /** Domyślne parametry efektu (do clip.effects[].params). */

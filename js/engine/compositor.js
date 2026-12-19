@@ -2,6 +2,7 @@
 // Przejścia: oba klipy osobno do FBO w rozmiarze projektu, łączone shaderem z TRANSITIONS.
 // Wszystkie tekstury pośrednie: premultiplied alpha, orientacja GL (v=0 = dół obrazu).
 import { valueAt, DEFAULT_COLOR } from '../core/model.js';
+import { followOffset, effectShift } from '../track/core.js';
 
 // ───────── rejestry (ładowane defensywnie – silnik działa też bez modułu fx) ─────────
 let FX = null, TPL = null;
@@ -273,6 +274,11 @@ export class Compositor {
         v = v ?? p.default;
         u['u_' + p.key] = typeof v === 'boolean' ? +v : (Number.isFinite(+v) ? +v : +p.default || 0);
       }
+      // obszar efektu podążający za śledzonym obiektem (js/track)
+      const shift = fx.follow ? safeCall(() => effectShift(this.project, clip, fx, localT), null) : null;
+      if (shift && def.region) { u.u_x += shift.x; u.u_y += shift.y; }
+      // efekty z danymi poza parametrami liczbowymi (np. punkty maski rysowanej)
+      if (def.uniforms) Object.assign(u, safeCall(() => def.uniforms(fx, { clip, localT, shift, w, h }), {}));
       step(def.frag, u);
     }
     return cur;
@@ -281,7 +287,8 @@ export class Compositor {
   /** Macierz 3x3 (kolumnowa) mapująca kwadrat [-1,1]² źródła na NDC celu (W×H) wg transformu klipu. */
   placement(clip, localT, sw, sh, W, H) {
     const g = p => +valueAt(clip, 'transform.' + p, localT);
-    const x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
+    const fo = clip.follow ? safeCall(() => followOffset(this.project, clip, localT), null) : null;
+    const x = (g('x') || 0) + (fo?.x || 0), y = (g('y') || 0) + (fo?.y || 0), rot = (g('rotation') || 0) * Math.PI / 180;
     let s = g('scale'); if (!Number.isFinite(s)) s = 1;
     const fit = Math.min(W / sw, H / sh) * s;
     const hw = sw * fit / 2, hh = sh * fit / 2; // pół-wymiary w px
@@ -334,6 +341,7 @@ export class Compositor {
     if (this.lost) return;
     const gl = this.gl;
     const W = project.width, H = project.height;
+    this.project = project; // dla podążania za śledzonym obiektem
     this.resize(W, H);
     this.frameNo++;
     this.bindTarget(null);

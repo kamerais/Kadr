@@ -6,6 +6,9 @@ import { uid } from '../core/ids.js';
 import { DEFAULT_COLOR } from '../core/model.js';
 import { COLOR_PARAMS, EFFECTS, EFFECT_CATEGORIES, TRANSITIONS, LOOKS, defaultEffectParams, DEFAULT_TRANSITION_DURATION } from './registry.js';
 import { drawThumb, animateThumb } from './thumbs.js';
+import * as trackApi from '../track/core.js';
+import * as trackUI from '../track/panel.js';
+import * as proUI from './keytools.js';
 
 // ------------------------------------------------------------------ narzędzia
 let cssDone = false;
@@ -375,6 +378,8 @@ export function renderEffectsPanel(el, clip) {
         h('button.kfx-icon-btn.danger', { type: 'button', title: 'Usuń efekt', onclick: () => { if (overlay?.effectId === eff.id) closeOverlay(); discrete(id, c => { c.effects = c.effects.filter(x => x.id !== eff.id); }, 'effect-remove'); } }, ico('x', 14))));
     head.addEventListener('dblclick', e => { if (e.target === head || e.target.classList.contains('kfx-card-title')) head.querySelector('.kfx-chev').click(); });
     const body = h('div.kfx-card-body', def ? paramControls(id, eff) : h('div.kfx-empty', 'Ten efekt nie jest dostępny w tej wersji.'));
+    if (def?.region || def?.ui === 'polymask') body.append(h('div.kfx-follow', trackUI ? trackUI.followControl(id, eff) : null));
+    if (def?.ui && proUI?.effectTools) { const tools = proUI.effectTools(id, eff, def); if (tools) body.prepend(tools); }
     if (def?.region) body.prepend(h('button.kfx-btn.wide' + (overlay?.effectId === eff.id ? '.primary' : ''), { type: 'button', onclick: () => toggleRegionOverlay(id, eff.id) }, ico('target', 14), overlay?.effectId === eff.id ? 'Zakończ zaznaczanie obszaru' : 'Zaznacz obszar na podglądzie'));
     card.append(head, body);
     root.append(card);
@@ -413,7 +418,8 @@ function clipFrameRect(clip, canvas) {
   const t = clip.transform || {};
   const fit = Math.min(W / mw, H / mh) * (t.scale ?? 1);
   const w = mw * fit * sx, hh = mh * fit * sy;
-  const cx = ox + (W / 2 + (t.x || 0)) * sx, cy = oy + (H / 2 + (t.y || 0)) * sy;
+  const fo = trackApi?.followOffset(P, clip, Math.max(0, store.playhead - clip.start)) || { x: 0, y: 0 };
+  const cx = ox + (W / 2 + (t.x || 0) + fo.x) * sx, cy = oy + (H / 2 + (t.y || 0) + fo.y) * sy;
   return { cx, cy, w, h: hh, rot: t.rotation || 0 };
 }
 function openOverlay(clipId, effectId) {
@@ -436,6 +442,8 @@ function openOverlay(clipId, effectId) {
     geo = clipFrameRect(clip, canvas);
     Object.assign(frame.style, { left: geo.cx - geo.w / 2 + 'px', top: geo.cy - geo.h / 2 + 'px', width: geo.w + 'px', height: geo.h + 'px', transform: `rotate(${geo.rot}deg)` });
     const p = prm();
+    const sh = trackApi?.effectShift(store.project, clip, eff, Math.max(0, store.playhead - clip.start));
+    if (sh) { p.x += sh.x; p.y += sh.y; }
     Object.assign(region.style, { left: (p.x - p.w / 2) * 100 + '%', top: (p.y - p.h / 2) * 100 + '%', width: p.w * 100 + '%', height: p.h * 100 + '%', transform: `rotate(${p.angle}deg)`, borderRadius: p.shape > 0.5 ? '50%' : '3px' });
     region.classList.toggle('inv', p.invert > 0.5);
   };

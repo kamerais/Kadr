@@ -15,6 +15,7 @@ const TABS = [
   { id: 'transition', label: 'Przejście', icon: 'transition' },
   { id: 'audio', label: 'Audio', icon: 'speaker' },
   { id: 'template', label: 'Szablon', icon: 'template' },
+  { id: 'track', label: 'Śledzenie', icon: 'track' },
 ];
 let root, tabsEl, headEl, bodyEl, active = 'image', lastClipId = null, pref = null; // pref – zakładka preferowana przez bieżącą stronę
 let kfRows = [];
@@ -43,6 +44,7 @@ function tabsFor(clip, track) {
   const t = ['image', 'color', 'effects', 'transition'];
   if (clip.type === 'media' && media?.kind === 'video' && media.hasAudio !== false && !clip.audio?.detached) t.push('audio');
   if (clip.type === 'template') t.push('template');
+  t.push('track');
   return t;
 }
 
@@ -92,6 +94,7 @@ function render() {
     case 'transition': mountExternal(pane, '../fx/panels.js', 'renderTransitionPanel', clip); break;
     case 'audio': mountExternal(pane, '../audio/panel.js', 'renderAudioPanel', clip); break;
     case 'template': mountExternal(pane, '../templates/panel.js', 'renderTemplatePanel', clip); break;
+    case 'track': mountExternal(pane, '../track/panel.js', 'renderTrackPanel', clip); break;
   }
   if (lastClipId === clip.id) bodyEl.scrollTop = scroll;
   lastClipId = clip.id;
