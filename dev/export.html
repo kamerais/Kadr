@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Kadr – DEV: audio + eksport</title>
+<link rel="stylesheet" href="../css/tokens.css">
+<style>
+  body { margin: 0; background: var(--bg-0); color: var(--text-0); font: 13px var(--font); display: grid; grid-template-columns: 1fr 320px; gap: 16px; padding: 16px; }
+  #bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  #bar button { background: var(--bg-2); color: var(--text-0); border: 1px solid var(--line); border-radius: 5px; padding: 6px 10px; cursor: pointer; }
+  #preview { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; }
+  #inspector { background: var(--bg-1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  #meter { height: 60px; }
+  #log { font-family: var(--mono); font-size: 11px; color: var(--text-1); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div>
+  <div id="bar">
+    <button id="play">▶ Odtwórz</button><button id="stop">■ Stop</button><button id="exp">Eksport…</button>
+    <span id="meter"></span><span id="time" style="font-family:var(--mono)"></span>
+  </div>
+  <canvas id="preview" width="1920" height="1080"></canvas>
+  <div id="log"></div>
+</div>
+<aside id="inspector"></aside>
+<div id="modal-root"></div>
+<script type="module">
+// DEV-ONLY: stubowy renderer klatek (NIE trafia do js/). Rysuje animację zależną deterministycznie od t.
+import { store } from '../js/core/store.js';
+import { importFiles } from '../js/core/media.js';
+import { createClip } from '../js/core/model.js';
+import { initMixer, mixer } from '../js/audio/mixer.js';
+import { renderAudioPanel, renderMasterMeter } from '../js/audio/panel.js';
+import { openExportDialog } from '../js/export/dialog.js';
+import { exportVideo, checkEncoderSupport } from '../js/export/exporter.js';
+
+const W = 1920, H = 1080;
+const stubCanvas = new OffscreenCanvas(W, H);
+const sctx = stubCanvas.getContext('2d');
+async function stubRender(t) {
+  const g = sctx;
+  const hue = (t * 40) % 360;
+  g.fillStyle = `hsl(${hue} 45% 18%)`; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#ff7a45';
+  g.beginPath(); g.arc(W / 2 + Math.cos(t * 2) * 600, H / 2 + Math.sin(t * 3) * 300, 120, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#eceef2'; g.font = 'bold 120px sans-serif'; g.textAlign = 'center';
+  g.fillText(`t = ${t.toFixed(3)} s`, W / 2, H / 2 + 40);
+  return stubCanvas;
+}
+window.stubRender = stubRender;
+
+const log = m => { document.getElementById('log').textContent += m + '\n'; };
+const pv = document.getElementById('preview').getContext('2d');
+
+async function setup() {
+  await initMixer();
+  const files = [];
+  for (const [n, type] of [['a.mp4', 'video/mp4'], ['music.mp3', 'audio/mpeg']]) {
+    const b = await (await fetch('media/' + n)).blob();
+    files.push(new File([b], n, { type }));
+  }
+  const [vid, mus] = await importFiles(files);
+  store.update(p => {
+    const v1 = p.tracks.find(t => t.name === 'V1'), a1 = p.tracks.find(t => t.name === 'A1');
+    const c1 = createClip({ mediaId: vid.id, start: 0, duration: Math.min(4, vid.duration), name: 'a.mp4' });
+    const c2 = createClip({ mediaId: mus.id, start: 1, duration: 5, in: 2, name: 'music' });
+    c2.audio.fadeIn = 1; c2.audio.fadeOut = 2; c2.audio.gainDb = -6;
+    const tpl = createClip({ type: 'template', templateId: 'x', start: 3, duration: 2 });
+    v1.clips.push(c1); a1.clips.push(c2);
+    p.tracks[0].clips.push(tpl);
+  }, 'harness');
+  store.select([store.project.tracks.find(t => t.name === 'A1').clips[0].id]);
+  renderAudioPanel(document.getElementById('inspector'), store.selectedClip());
+  renderMasterMeter(document.getElementById('meter'));
+  window.__ready = true;
+  log('ready: ' + JSON.stringify(store.project.media.map(m => [m.name, m.duration, m.hasAudio])));
+}
+const rerender = ({ reason }) => { if (reason !== 'live') renderAudioPanel(document.getElementById('inspector'), store.selectedClip()); };
+import('../js/core/bus.js').then(({ bus }) => bus.on('project:changed', rerender));
+
+let raf = 0;
+function loop() { raf = requestAnimationFrame(loop); const t = mixer.now(); document.getElementById('time').textContent = t.toFixed(2) + ' s'; stubRender(t).then(c => pv.drawImage(c, 0, 0)); }
+document.getElementById('play').onclick = () => { mixer.play(0); cancelAnimationFrame(raf); loop(); };
+document.getElementById('stop').onclick = () => { mixer.stop(); cancelAnimationFrame(raf); };
+document.getElementById('exp').onclick = () => openExportDialog({ renderFrame: stubRender, noSavePicker: true });
+
+window.__h = { store, mixer, exportVideo, checkEncoderSupport, openExportDialog, renderAudioPanel, stubRender };
+setup().catch(e => { log('ERR ' + e.stack); window.__err = String(e); });
+</script>
+</body>
+</html>

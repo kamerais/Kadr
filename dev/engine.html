@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Kadr – test silnika (dev)</title>
+<style>
+  body { background:#111; color:#ddd; font:13px system-ui; margin:8px; }
+  canvas { width:640px; height:360px; background:#000; display:inline-block; margin:2px; }
+  #log { white-space:pre; font:12px monospace; }
+</style>
+</head>
+<body>
+<div><canvas id="preview"></canvas><canvas id="exactView" width="1920" height="1080"></canvas></div>
+<div><button id="play">play/pause</button> <span id="stats"></span></div>
+<div id="log"></div>
+<script type="module">
+import { store } from '../js/core/store.js';
+import { bus } from '../js/core/bus.js';
+import { createProject, createTrack, createClip } from '../js/core/model.js';
+import { mediaRegistry } from '../js/core/media.js';
+import { initEngine, player } from '../js/engine/player.js';
+import { renderAt, renderPreview } from '../js/engine/render.js';
+import { getExactFrame, disposeExact } from '../js/engine/frameSource.js';
+import { setRegistries, loadRegistries } from '../js/engine/compositor.js';
+
+const log = (...a) => { document.getElementById('log').textContent += a.join(' ') + '\n'; console.log(...a); };
+bus.on('engine:stats', s => { document.getElementById('stats').textContent = `fps ${s.fps} dropped ${s.dropped}`; window.__stats = s; });
+
+async function addMedia(id, url, name) {
+  const blob = await (await fetch(url)).blob();
+  const file = new File([blob], name, { type: 'video/mp4' });
+  mediaRegistry.relink(id, file);
+  const meta = await new Promise(res => { const v = document.createElement('video'); v.muted = true; v.onloadedmetadata = () => res({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }); v.src = mediaRegistry.url(id); });
+  return { id, name, kind: 'video', size: file.size, hasAudio: true, ...meta };
+}
+
+const params = new URLSearchParams(location.search);
+async function boot() {
+  const p = createProject({ width: 1920, height: 1080, fps: 30 });
+  p.media.push(await addMedia('medA', 'media/a.mp4', 'a.mp4'), await addMedia('medB', 'media/b.mp4', 'b.mp4'));
+  const [v2, v1] = p.tracks;
+  // V1: A [0,4), B [3,7) z przenikaniem 1 s (nakładające się klipy)
+  const A = createClip({ mediaId: 'medA', start: 0, in: 0, duration: 4, name: 'A' });
+  const B = createClip({ mediaId: 'medB', start: 3, in: 1, duration: 4, name: 'B' });
+  B.transitionIn = { type: params.get('tr') || 'crossfade', duration: 1 };
+  // C: przycięcie styk do B (stopklatka końca B przy przejściu)
+  const C = createClip({ mediaId: 'medA', start: 7, in: 2, duration: 2, name: 'C' });
+  C.transitionIn = { type: params.get('tr') || 'crossfade', duration: 0.5 };
+  v1.clips.push(A, B, C);
+  // V2: PiP z transformem, kolorem i keyframe'ami
+  const P = createClip({ mediaId: 'medB', start: 1, in: 0, duration: 3, name: 'PiP' });
+  Object.assign(P.transform, { x: 520, y: -260, scale: 0.35, rotation: 8, opacity: 0.9 });
+  Object.assign(P.color, { saturation: -1, contrast: 0.3, exposure: 0.2 });
+  P.keyframes['transform.rotation'] = [{ t: 0, v: -10 }, { t: 3, v: 20, ease: 'easeInOut' }];
+  P.transitionIn = { type: 'crossfade', duration: 0.5 }; // z przezroczystości
+  if (params.get('fx')) P.effects.push({ id: 'fx1', type: params.get('fx'), enabled: true, params: {} });
+  v2.clips.push(P);
+  if (params.get('tpl')) {
+    await loadRegistries();
+    setRegistries({ templates: { TEMPLATES: { mock: { id: 'mock', name: 'Mock', params: [{ key: 'text', type: 'text', default: 'Kadr' }],
+      draw(ctx, { t, duration, w, h, params }) {
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, h * 0.75, w * Math.min(1, t / 0.5), h * 0.15);
+        ctx.fillStyle = '#fff'; ctx.font = `bold ${h * 0.1}px sans-serif`; ctx.fillText(params.text + ' ' + t.toFixed(2), w * 0.05, h * 0.87);
+      } } } } });
+    const TT = createClip({ type: 'template', templateId: 'mock', start: 0, duration: 9, params: { text: 'Tytuł' } });
+    p.tracks.unshift(createTrack('video', 'V3')); p.tracks[0].clips.push(TT);
+  }
+  store.load(p);
+  await initEngine(document.getElementById('preview'));
+  log('ready');
+  window.__ready = true;
+}
+
+window.T = {
+  async preview(t) { store.setPlayhead(t); return await renderPreview(t); },
+  async exact(t) {
+    const t0 = performance.now();
+    const cv = await renderAt(t, { exact: true });
+    const ms = performance.now() - t0;
+    const ctx = document.getElementById('exactView').getContext('2d');
+    ctx.drawImage(cv, 0, 0);
+    return ms;
+  },
+  // średni kolor wybranego obszaru (z widoku exact)
+  sample(x, y, w = 20, h = 20, id = 'exactView') {
+    const c = document.getElementById(id);
+    let src = c;
+    if (id === 'preview') { const o = new OffscreenCanvas(c.width, c.height); o.getContext('2d').drawImage(c, 0, 0); src = o; }
+    const d = src.getContext('2d').getImageData(x, y, w, h).data;
+    let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4; return [r / n, g / n, b / n].map(Math.round);
+  },
+  // hash surowej klatki źródła (dokładny dekoder)
+  async frameHash(mediaId, t) {
+    const f = await getExactFrame(mediaId, t);
+    const ts = f.image.timestamp;
+    const o = new OffscreenCanvas(64, 36); const c = o.getContext('2d'); c.drawImage(f.image, 0, 0, 64, 36); f.close();
+    const d = c.getImageData(0, 0, 64, 36).data; let h = 0; for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0;
+    return { ts: ts / 1e6, h };
+  },
+  async compare(t) {
+    await T.preview(t);
+    const pv = document.getElementById('preview');
+    const o = new OffscreenCanvas(480, 270); const oc = o.getContext('2d'); oc.drawImage(pv, 0, 0, 480, 270);
+    const a = oc.getImageData(0, 0, 480, 270).data;
+    await T.exact(t);
+    oc.drawImage(document.getElementById('exactView'), 0, 0, 480, 270);
+    const b = oc.getImageData(0, 0, 480, 270).data;
+    let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return d / (a.length / 4) / 3;
+  },
+  player, store, disposeExact,
+};
+document.getElementById('play').onclick = () => player.toggle();
+boot().catch(e => { log('ERR', e.stack || e); window.__err = String(e); });
+</script>
+</body>
+</html>

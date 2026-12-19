@@ -1,0 +1,398 @@
+// Kompozytor WebGL2: źródło → import (odwrócenie Y, premultiply) → COLOR_SHADER → EFFECTS → transform → blend.
+// Przejścia: oba klipy osobno do FBO w rozmiarze projektu, łączone shaderem z TRANSITIONS.
+// Wszystkie tekstury pośrednie: premultiplied alpha, orientacja GL (v=0 = dół obrazu).
+import { valueAt, DEFAULT_COLOR } from '../core/model.js';
+
+// ───────── rejestry (ładowane defensywnie – silnik działa też bez modułu fx) ─────────
+let FX = null, TPL = null;
+const warned = new Set();
+export function warnOnce(key, ...msg) { if (!warned.has(key)) { warned.add(key); console.warn('[engine]', ...msg); } }
+
+export async function loadRegistries(force = false) {
+  if (!FX || force) {
+    try { FX = await import('../fx/registry.js'); }
+    catch (e) { FX = {}; warnOnce('fx', 'brak ../fx/registry.js – używam przejść/efektów wbudowanych (passthrough)', e?.message); }
+  }
+  if (!TPL || force) {
+    try { TPL = await import('../templates/registry.js'); }
+    catch (e) { TPL = {}; warnOnce('tpl', 'brak ../templates/registry.js – szablony nie będą rysowane', e?.message); }
+  }
+  return { FX, TPL };
+}
+export const templates = () => TPL?.TEMPLATES || {};
+/** Podmiana rejestrów (testy / gorące przeładowanie). Brakujące pola zostają bez zmian. */
+export function setRegistries({ fx, templates: tpl } = {}) { if (fx) FX = fx; if (tpl) TPL = tpl; }
+
+// ───────── shadery wbudowane ─────────
+const VS_FULL = `#version 300 es
+in vec2 a_pos; out vec2 v_uv;
+void main(){ v_uv = a_pos*0.5+0.5; gl_Position = vec4(a_pos,0.0,1.0); }`;
+
+// Kwadrat umieszczony macierzą (transform klipu) w przestrzeni NDC.
+const VS_PLACE = `#version 300 es
+in vec2 a_pos; out vec2 v_uv; uniform mat3 u_xform;
+void main(){ v_uv = a_pos*0.5+0.5; vec3 p = u_xform*vec3(a_pos,1.0); gl_Position = vec4(p.xy,0.0,1.0); }`;
+
+// Import surowej tekstury (wiersz 0 = góra obrazu, bez premultiply) → orientacja GL + premultiplied.
+const FS_IMPORT = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform float u_opaque;
+void main(){ vec4 c = texture(u_src, vec2(v_uv.x, 1.0-v_uv.y)); if(u_opaque>0.5) c.a = 1.0; outColor = vec4(c.rgb*c.a, c.a); }`;
+
+const FS_COPY = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform float u_opacity;
+void main(){ outColor = texture(u_src, v_uv) * u_opacity; }`;
+
+const FS_PASSTHROUGH = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src;
+void main(){ outColor = texture(u_src, v_uv); }`;
+
+const FS_CROSSFADE = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_from; uniform sampler2D u_to; uniform float u_progress;
+void main(){ outColor = mix(texture(u_from, v_uv), texture(u_to, v_uv), clamp(u_progress,0.0,1.0)); }`;
+
+const safeCall = (fn, fb) => { try { return fn(); } catch { return fb; } };
+const colorIsDefault = (() => {
+  const d = JSON.stringify(DEFAULT_COLOR());
+  return c => !c || JSON.stringify({ ...DEFAULT_COLOR(), ...c }) === d;
+})();
+
+export class Compositor {
+  /** @param {HTMLCanvasElement|OffscreenCanvas} canvas */
+  constructor(canvas, { preserveDrawingBuffer = false } = {}) {
+    this.canvas = canvas;
+    this.opts = { alpha: false, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
+      preserveDrawingBuffer, powerPreference: 'high-performance', desynchronized: false };
+    this.lost = false;
+    if (canvas.addEventListener) {
+      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
+      canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._init(); });
+    }
+    this._init();
+  }
+
+  _init() {
+    const gl = this.canvas.getContext('webgl2', this.opts);
+    if (!gl) throw new Error('WebGL2 niedostępny');
+    this.gl = gl;
+    this.programs = new Map();   // klucz: vs+fs -> {prog, uniforms} | null (błąd kompilacji)
+    this.rawTex = new Map();     // klucz źródła -> {tex, image, w, h, usedAt}
+    this.free = [];              // wolne FBO
+    this.frameNo = 0;
+    this.halfFloat = !!gl.getExtension('EXT_color_buffer_float');
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.disable(gl.DEPTH_TEST);
+  }
+
+  resize(w, h) {
+    w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+  }
+
+  // ───────── programy ─────────
+  program(fs, vs = VS_FULL) {
+    const key = vs + '\u0000' + fs;
+    if (this.programs.has(key)) return this.programs.get(key);
+    const gl = this.gl;
+    const sh = (type, src) => {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(log); }
+      return s;
+    };
+    let out = null;
+    try {
+      const p = gl.createProgram();
+      const a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, a); gl.attachShader(p, b);
+      gl.bindAttribLocation(p, 0, 'a_pos');
+      gl.linkProgram(p);
+      gl.deleteShader(a); gl.deleteShader(b);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const uniforms = new Map();
+      const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < n; i++) {
+        const info = gl.getActiveUniform(p, i);
+        const name = info.name.replace(/\[0\]$/, '');
+        uniforms.set(name, { loc: gl.getUniformLocation(p, info.name), type: info.type, size: info.size });
+      }
+      out = { prog: p, uniforms };
+    } catch (e) {
+      warnOnce('sh:' + fs.length + fs.slice(0, 200), 'kompilacja shadera nie powiodła się – passthrough.', e.message, '\n', fs.slice(0, 400));
+      out = null;
+    }
+    this.programs.set(key, out);
+    return out;
+  }
+
+  setUniform(P, name, v) {
+    const u = P.uniforms.get(name); if (!u || v == null) return;
+    const gl = this.gl, T = gl;
+    const arr = Array.isArray(v) || ArrayBuffer.isView(v);
+    switch (u.type) {
+      case T.FLOAT: arr ? gl.uniform1fv(u.loc, v) : gl.uniform1f(u.loc, +v); break;
+      case T.FLOAT_VEC2: gl.uniform2fv(u.loc, arr ? v : [v, v]); break;
+      case T.FLOAT_VEC3: gl.uniform3fv(u.loc, arr ? v : [v, v, v]); break;
+      case T.FLOAT_VEC4: gl.uniform4fv(u.loc, arr ? v : [v, v, v, v]); break;
+      case T.INT: case T.BOOL: arr ? gl.uniform1iv(u.loc, v.map(x => +x | 0)) : gl.uniform1i(u.loc, typeof v === 'boolean' ? +v : Math.round(+v)); break;
+      case T.INT_VEC2: case T.BOOL_VEC2: gl.uniform2iv(u.loc, v); break;
+      case T.INT_VEC3: case T.BOOL_VEC3: gl.uniform3iv(u.loc, v); break;
+      case T.INT_VEC4: case T.BOOL_VEC4: gl.uniform4iv(u.loc, v); break;
+      case T.FLOAT_MAT3: gl.uniformMatrix3fv(u.loc, false, v); break;
+      case T.FLOAT_MAT4: gl.uniformMatrix4fv(u.loc, false, v); break;
+      case T.FLOAT_MAT2: gl.uniformMatrix2fv(u.loc, false, v); break;
+      default: break; // samplery ustawiamy osobno
+    }
+  }
+
+  // ───────── FBO ─────────
+  fbo(w, h) {
+    const gl = this.gl;
+    const i = this.free.findIndex(f => f.w === w && f.h === h);
+    if (i >= 0) { const f = this.free.splice(i, 1)[0]; f.usedAt = this.frameNo; return f; }
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (this.halfFloat) gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+    else gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    this._texParams();
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (this.halfFloat && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      // awaryjnie RGBA8
+      this.halfFloat = false; gl.deleteFramebuffer(fb); gl.deleteTexture(tex); return this.fbo(w, h);
+    }
+    return { tex, fb, w, h, usedAt: this.frameNo };
+  }
+  release(f) { if (f) this.free.push(f); }
+  _gcFbos() {
+    const gl = this.gl;
+    this.free = this.free.filter(f => {
+      if (this.frameNo - f.usedAt > 120) { gl.deleteFramebuffer(f.fb); gl.deleteTexture(f.tex); return false; }
+      return true;
+    });
+    for (const [k, r] of this.rawTex) if (this.frameNo - r.usedAt > 300) { gl.deleteTexture(r.tex); this.rawTex.delete(k); }
+  }
+  _texParams() {
+    const gl = this.gl;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  // Wgranie źródła (video / VideoFrame / ImageBitmap / OffscreenCanvas) bez kopii przez CPU.
+  upload(src) {
+    const gl = this.gl;
+    let r = this.rawTex.get(src.key);
+    if (!r) { r = { tex: gl.createTexture(), image: null, w: 0, h: 0 }; gl.bindTexture(gl.TEXTURE_2D, r.tex); this._texParams(); this.rawTex.set(src.key, r); }
+    r.usedAt = this.frameNo;
+    gl.bindTexture(gl.TEXTURE_2D, r.tex);
+    if (src.image) {
+      if (src.static && r.image === src.image) return r;
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src.image);
+        r.image = src.static ? src.image : null; r.w = src.width; r.h = src.height;
+      } catch (e) { warnOnce('upl' + src.key, 'nie można wgrać tekstury', e.message); }
+    }
+    return r.w ? r : null;
+  }
+
+  // ───────── rysowanie ─────────
+  bindTarget(f) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f ? f.fb : null);
+    gl.viewport(0, 0, f ? f.w : this.canvas.width, f ? f.h : this.canvas.height);
+  }
+  bindTex(P, name, tex, unit) {
+    const gl = this.gl, u = P.uniforms.get(name);
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (u) gl.uniform1i(u.loc, unit);
+  }
+  draw() { this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4); }
+
+  /** Pełnoekranowy przebieg shadera src -> nowe FBO (w×h). Zwraca FBO albo null (shader niedostępny). */
+  pass(fs, inputTex, w, h, uniforms, extraTex) {
+    const P = this.program(fs);
+    if (!P) return null;
+    const gl = this.gl;
+    const out = this.fbo(w, h);
+    this.bindTarget(out);
+    gl.disable(gl.BLEND);
+    gl.useProgram(P.prog);
+    let unit = 0;
+    if (inputTex) this.bindTex(P, 'u_src', inputTex, unit++);
+    if (extraTex) for (const k in extraTex) this.bindTex(P, k, extraTex[k], unit++);
+    this.setUniform(P, 'u_res', [w, h]);
+    for (const k in uniforms) this.setUniform(P, k, uniforms[k]);
+    this.draw();
+    return out;
+  }
+
+  /**
+   * Przetwarza źródło klipu (import → kolor → efekty). Zwraca FBO (premultiplied) w rozmiarze roboczym.
+   */
+  processLayer(layer, W, H) {
+    const { clip, localT, src } = layer;
+    const raw = this.upload(src);
+    if (!raw) return null;
+    // Rozmiar roboczy: natywny, ale nie większy niż potrzebny do wypełnienia kadru przy bieżącej skali.
+    const scale = Math.max(1, Math.abs(+valueAt(clip, 'transform.scale', localT) || 1));
+    const fit = Math.min(W / raw.w, H / raw.h) * scale;
+    const k = Math.min(1, fit);
+    const w = Math.max(2, Math.round(raw.w * k)), h = Math.max(2, Math.round(raw.h * k));
+
+    let cur = this.pass(FS_IMPORT, raw.tex, w, h, { u_opaque: src.opaque ? 1 : 0 });
+    const step = (fs, uniforms) => {
+      const nxt = this.pass(fs, cur.tex, w, h, uniforms);
+      if (nxt) { this.release(cur); cur = nxt; }
+    };
+    // Korekcja kolorów
+    if (FX?.COLOR_SHADER && !(FX.isColorDefault ? safeCall(() => FX.isColorDefault(clip.color), false) : colorIsDefault(clip.color))) {
+      let u = {};
+      try { u = FX.colorUniforms ? FX.colorUniforms({ ...DEFAULT_COLOR(), ...clip.color }) : {}; } catch (e) { warnOnce('cu', 'colorUniforms błąd', e); }
+      step(FX.COLOR_SHADER, { ...u, u_time: localT });
+    }
+    // Efekty
+    for (const fx of clip.effects || []) {
+      if (!fx || fx.enabled === false) continue;
+      const def = FX?.EFFECTS?.[fx.type];
+      if (!def?.frag) { warnOnce('fx:' + fx.type, 'nieznany efekt', fx.type, '– pomijam'); continue; }
+      const u = { u_time: localT };
+      for (const p of def.params || []) {
+        const path = `effects.${fx.id}.${p.key}`;
+        let v = fx.params?.[p.key];
+        if (clip.keyframes?.[path]?.length) v = valueAt(clip, path, localT);
+        v = v ?? p.default;
+        u['u_' + p.key] = typeof v === 'boolean' ? +v : (Number.isFinite(+v) ? +v : +p.default || 0);
+      }
+      step(def.frag, u);
+    }
+    return cur;
+  }
+
+  /** Macierz 3x3 (kolumnowa) mapująca kwadrat [-1,1]² źródła na NDC celu (W×H) wg transformu klipu. */
+  placement(clip, localT, sw, sh, W, H) {
+    const g = p => +valueAt(clip, 'transform.' + p, localT);
+    const x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
+    let s = g('scale'); if (!Number.isFinite(s)) s = 1;
+    const fit = Math.min(W / sw, H / sh) * s;
+    const hw = sw * fit / 2, hh = sh * fit / 2; // pół-wymiary w px
+    const c = Math.cos(rot), si = Math.sin(rot);
+    // Piksele (y w dół, środek kadru = 0): P = R * (a.x*hw, -a.y*hh) + (x, y); obrót zgodnie z ruchem wskazówek zegara na ekranie.
+    // NDC: X = 2*P.x/W, Y = -2*P.y/H
+    const ax = [c * hw, si * hw], ay = [si * hh, -c * hh]; // kolumny dla a.x i a.y (w pikselach, y w dół) – ay = R*(0,-hh)
+    // R = [[c,-si],[si,c]] w układzie y-w-dół: R*(hw,0) = (c*hw, si*hw); R*(0,-hh) = (si*hh, -c*hh)
+    return new Float32Array([
+      2 * ax[0] / W, -2 * ax[1] / H, 0,
+      2 * ay[0] / W, -2 * ay[1] / H, 0,
+      2 * x / W, -2 * y / H, 1,
+    ]);
+  }
+
+  /** Umieszcza teksturę (premultiplied) na celu z blendem over. */
+  place(tex, sw, sh, clip, localT, target, W, H, opacityMul = 1) {
+    const P = this.program(FS_COPY, VS_PLACE);
+    const gl = this.gl;
+    this.bindTarget(target);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(P.prog);
+    this.bindTex(P, 'u_src', tex, 0);
+    let op = +valueAt(clip, 'transform.opacity', localT); if (!Number.isFinite(op)) op = 1;
+    this.setUniform(P, 'u_opacity', Math.max(0, Math.min(1, op)) * opacityMul);
+    gl.uniformMatrix3fv(P.uniforms.get('u_xform').loc, false, this.placement(clip, localT, sw, sh, W, H));
+    this.draw();
+    gl.disable(gl.BLEND);
+  }
+
+  /** Warstwa klipu jako osobny przezroczysty obraz w rozmiarze projektu (dla przejść). */
+  layerToFrame(layer, W, H) {
+    const f = this.fbo(W, H);
+    this.bindTarget(f);
+    this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    if (layer?.src) {
+      const p = this.processLayer(layer, W, H);
+      if (p) { this.place(p.tex, layer.src.width, layer.src.height, layer.clip, layer.localT, f, W, H); this.release(p); }
+    }
+    return f;
+  }
+
+  /**
+   * Render całej klatki.
+   * @param {{width:number,height:number}} project
+   * @param {Array<{clip, localT, src, transition?:{type, progress, from:{clip, localT, src}|null}}>} layers – od dołu do góry
+   */
+  render(project, layers) {
+    if (this.lost) return;
+    const gl = this.gl;
+    const W = project.width, H = project.height;
+    this.resize(W, H);
+    this.frameNo++;
+    this.bindTarget(null);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+
+    for (const L of layers) {
+      if (!L.src && !L.transition) continue;
+      try {
+        if (L.transition) {
+          const T = L.transition;
+          const from = this.layerToFrame(T.from, W, H);
+          const to = this.layerToFrame(L.src ? L : null, W, H);
+          const def = FX?.TRANSITIONS?.[T.type];
+          if (!def?.frag && T.type) warnOnce('tr:' + T.type, 'nieznane przejście', T.type, '– przenikanie');
+          const u = { u_progress: T.progress, u_time: L.localT, ...(T.params || {}) };
+          const texs = { u_from: from.tex, u_to: to.tex };
+          let mixed = def?.frag ? this.pass(def.frag, null, W, H, u, texs) : null;
+          if (!mixed) mixed = this.pass(FS_CROSSFADE, null, W, H, u, texs);
+          this.release(from); this.release(to);
+          // wynik jest już w przestrzeni kadru – rysujemy 1:1
+          this._blit(mixed.tex, null);
+          this.release(mixed);
+        } else {
+          const p = this.processLayer(L, W, H);
+          if (!p) continue;
+          this.place(p.tex, L.src.width, L.src.height, L.clip, L.localT, null, W, H);
+          this.release(p);
+        }
+      } catch (e) {
+        warnOnce('layer:' + e.message, 'błąd renderu warstwy', e);
+      }
+    }
+    if (this.frameNo % 60 === 0) this._gcFbos();
+  }
+
+  _blit(tex, target) {
+    const gl = this.gl;
+    const P = this.program(FS_COPY, VS_FULL);
+    this.bindTarget(target);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(P.prog);
+    this.bindTex(P, 'u_src', tex, 0);
+    this.setUniform(P, 'u_opacity', 1);
+    this.draw();
+    gl.disable(gl.BLEND);
+  }
+
+  /** Klatka czarna (np. brak klipów). */
+  clear() {
+    const gl = this.gl; this.bindTarget(null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  dispose() {
+    const gl = this.gl;
+    for (const f of this.free) { gl.deleteFramebuffer(f.fb); gl.deleteTexture(f.tex); }
+    for (const r of this.rawTex.values()) gl.deleteTexture(r.tex);
+    for (const P of this.programs.values()) if (P) gl.deleteProgram(P.prog);
+    this.free = []; this.rawTex.clear(); this.programs.clear();
+  }
+}
+
+export { FS_PASSTHROUGH };

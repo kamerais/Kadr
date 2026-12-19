@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><title>Kadr – szablony (dev)</title>
+<link rel="stylesheet" href="../css/tokens.css">
+<style>body{background:#0f1013;color:#eceef2;font-family:Inter,system-ui;margin:16px}canvas{display:block;margin:8px 0;max-width:100%}#lib{width:340px;height:700px;background:#16181d;overflow:auto}</style>
+</head><body>
+<h3>Kadr – arkusz kontrolny szablonów</h3>
+<div id="out"></div>
+<div id="lib"></div>
+<script type="module">
+import { TEMPLATES, templateDefaults } from '../js/templates/registry.js';
+import { renderTemplateLibrary } from '../js/templates/panel.js';
+
+// „Materiał filmowy” w tle, by widać było przezroczystość
+function footage(ctx, w, h) {
+  const g = ctx.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#3a4b5c'); g.addColorStop(0.5, '#6d7f73'); g.addColorStop(1, '#2b2f3a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.arc((i * 263) % w, (i * 151) % h, Math.min(w, h) * 0.15, 0, 7); ctx.fill(); }
+}
+// testowy obraz „zdjęcie”
+const photo = new OffscreenCanvas(1280, 720);
+{ const c = photo.getContext('2d'); const g = c.createLinearGradient(0, 0, 0, 720); g.addColorStop(0, '#f4a261'); g.addColorStop(0.55, '#e76f51'); g.addColorStop(0.56, '#264653'); g.addColorStop(1, '#1b2f38');
+  c.fillStyle = g; c.fillRect(0, 0, 1280, 720); c.fillStyle = '#ffe8a3'; c.beginPath(); c.arc(840, 330, 90, 0, 7); c.fill();
+  c.fillStyle = '#1b2f38'; c.beginPath(); c.moveTo(0, 420); c.lineTo(300, 250); c.lineTo(520, 400); c.lineTo(760, 300); c.lineTo(1280, 420); c.lineTo(1280, 720); c.lineTo(0, 720); c.fill(); }
+const getImage = id => (id === 'test-photo' ? photo : null);
+
+window.renderSheet = (id, { vertical = false, times = [0.1, 0.35, 0.6, 0.9], media = false, params = {} } = {}) => {
+  const W = vertical ? 1080 : 1920, H = vertical ? 1920 : 1080;
+  const tpl = TEMPLATES[id];
+  const p = { ...templateDefaults(id), ...params };
+  if (media) for (const pd of tpl.params) if (pd.type === 'media') p[pd.key] = 'test-photo';
+  const cols = vertical ? 4 : 2, rows = Math.ceil(times.length / cols);
+  const tw = vertical ? 540 : 960, th = vertical ? 960 : 540;
+  const sheet = document.createElement('canvas'); sheet.width = tw * cols + 8 * (cols - 1); sheet.height = th * rows + 8 * (rows - 1);
+  const sc = sheet.getContext('2d'); sc.fillStyle = '#000'; sc.fillRect(0, 0, sheet.width, sheet.height);
+  const frame = new OffscreenCanvas(W, H); const fc = frame.getContext('2d');
+  const tl = performance.now();
+  times.forEach((k, i) => {
+    footage(fc, W, H);
+    const lay = new OffscreenCanvas(W, H); const lc = lay.getContext('2d');
+    tpl.draw(lc, { t: k * tpl.defaultDuration, duration: tpl.defaultDuration, w: W, h: H, params: p, getImage });
+    fc.drawImage(lay, 0, 0);
+    const x = (i % cols) * (tw + 8), y = Math.floor(i / cols) * (th + 8);
+    sc.drawImage(frame, x, y, tw, th);
+    sc.fillStyle = 'rgba(0,0,0,.6)'; sc.fillRect(x, y, 120, 30); sc.fillStyle = '#fff'; sc.font = '16px Inter'; sc.fillText(`${id} ${Math.round(k * 100)}%`, x + 6, y + 20);
+  });
+  document.getElementById('out').replaceChildren(sheet);
+  return { url: sheet.toDataURL('image/png'), ms: (performance.now() - tl) / times.length };
+};
+window.timeTemplate = (id, W = 3840, H = 2160, n = 10) => {
+  const tpl = TEMPLATES[id]; const c = new OffscreenCanvas(W, H).getContext('2d'); const t0 = performance.now();
+  for (let i = 0; i < n; i++) { c.clearRect(0, 0, W, H); tpl.draw(c, { t: (i / n) * tpl.defaultDuration, duration: tpl.defaultDuration, w: W, h: H, params: templateDefaults(id) }); }
+  return (performance.now() - t0) / n;
+};
+window.TEMPLATE_IDS = Object.keys(TEMPLATES);
+try { renderTemplateLibrary(document.getElementById('lib')); } catch (e) { console.warn(e); }
+window.__ready = true;
+</script></body></html>

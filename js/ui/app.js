@@ -1,0 +1,282 @@
+// Interfejs Kadr: pasek górny, panele, podgląd z transportem, inspektor, oś czasu, pasek stanu.
+import { store } from '../core/store.js';
+import { initGizmo } from './gizmo.js';
+import { initTranscodeCheck } from './transcode.js';
+import { bus } from '../core/bus.js';
+import { projectDuration } from '../core/model.js';
+import { h, timecode, rafBatch, mountExternal, tryImport, clamp } from './util.js';
+import { icon } from './icons.js';
+import { iconButton, button, toast, modal } from './widgets.js';
+import { transport, ready as transportReady } from './transportctl.js';
+import { initTimeline, timeline } from './timeline.js';
+import { initInspector } from './inspector.js';
+import { renderMediaPanel, importAndReport, openImport } from './mediapanel.js';
+import { initShortcuts, SHORTCUTS } from './shortcuts.js';
+import { openNewProjectDialog, openProjectSettings, saveProject, openProject, initPersistence, ensureProjectFields } from './project.js';
+
+const LAYOUT_KEY = 'kadr.layout.v1';
+const layout = Object.assign({ left: 300, right: 330, tl: 300, safe: false, leftTab: 'media' }, safeParse(localStorage.getItem(LAYOUT_KEY)));
+function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+const saveLayout = () => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+
+export async function initUI({ caps = {} } = {}) {
+  ensureProjectFields(store.project);
+  const app = document.getElementById('app');
+  app.classList.add('kadr');
+  applyLayout();
+  buildSplitters(app);
+  buildTopbar(document.getElementById('topbar'), caps);
+  buildLeftPanel(document.getElementById('left-panel'));
+  buildViewer();
+  initGizmo();
+  initTranscodeCheck();
+  buildTransport(document.getElementById('transport'));
+  initInspector(document.getElementById('inspector'));
+  initTimeline(document.getElementById('timeline'));
+  buildStatusbar(document.getElementById('statusbar'));
+  initShortcuts();
+  initFileDrop();
+  bus.on('project:changed', ({ reason }) => {
+    if (reason === 'undo' || reason === 'redo' || reason === 'load') {
+      const ids = store.selection.filter(id => store.findClip(id));
+      if (ids.length !== store.selection.length) store.select(ids);
+    }
+  });
+  await transportReady;
+  initPersistence();
+  window.__kadrUI = { timeline, transport };
+}
+
+// ---------------- układ + rozdzielacze ----------------
+function applyLayout() {
+  const s = document.documentElement.style;
+  s.setProperty('--left-w', layout.left + 'px');
+  s.setProperty('--insp-w', layout.right + 'px');
+  s.setProperty('--tl-h', layout.tl + 'px');
+}
+function buildSplitters(app) {
+  const mk = (id, dir, onDrag) => {
+    const el = h(`div.splitter.${dir}#${id}`, { role: 'separator', 'aria-orientation': dir === 'v' ? 'vertical' : 'horizontal', tabindex: -1 }, h('span.splitter-grip'));
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('active'); document.body.classList.add('resizing-' + dir);
+      const start = { x: e.clientX, y: e.clientY, ...layout };
+      const mv = ev => { onDrag(ev.clientX - start.x, ev.clientY - start.y, start); applyLayout(); };
+      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.classList.remove('active'); document.body.classList.remove('resizing-' + dir); saveLayout(); };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+    });
+    app.append(el);
+  };
+  mk('split-left', 'v', (dx, dy, s) => { layout.left = clamp(s.left + dx, 220, innerWidth * 0.4); });
+  mk('split-right', 'v', (dx, dy, s) => { layout.right = clamp(s.right - dx, 260, innerWidth * 0.4); });
+  mk('split-tl', 'h', (dx, dy, s) => { layout.tl = clamp(s.tl - dy, 150, innerHeight - 260); });
+}
+
+// ---------------- pasek górny ----------------
+function buildTopbar(el, caps) {
+  const nameIn = h('input.tb-name', { type: 'text', spellcheck: false, 'aria-label': 'Nazwa projektu', title: 'Nazwa projektu – kliknij, aby zmienić' });
+  nameIn.value = store.project.name;
+  nameIn.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') nameIn.value = store.project.name; nameIn.blur(); } });
+  nameIn.addEventListener('change', () => { const v = nameIn.value.trim(); if (v && v !== store.project.name) store.update(p => { p.name = v; }, 'rename'); else nameIn.value = store.project.name; });
+  const cat = h('button.tb-cat', { type: 'button', title: 'Kategoria treści – ustawienia projektu', on: { click: openProjectSettings } });
+  const undoB = iconButton('undo', () => store.undo(), { title: 'Cofnij (Ctrl+Z)' });
+  const redoB = iconButton('redo', () => store.redo(), { title: 'Ponów (Ctrl+Shift+Z)' });
+  const badge = (on, label, tip) => h('span.cap', { class: on ? 'on' : 'off', title: `${tip}: ${on ? 'dostępne' : 'niedostępne w tej przeglądarce'}` }, h('i'), label);
+  const exportB = button('Eksportuj', openExport, { variant: 'primary', icon: 'export' });
+  el.replaceChildren(
+    h('div.tb-brand', h('span.tb-logo', icon('logo', 22)), h('span.tb-word', 'Kadr')),
+    h('div.tb-divider'),
+    h('div.tb-project', nameIn, cat, iconButton('settings', openProjectSettings, { title: 'Ustawienia projektu', size: 16 })),
+    h('div.tb-spacer'),
+    h('div.tb-group',
+      button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
+      button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
+      button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' })),
+    h('div.tb-divider'),
+    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
+    h('div.tb-divider'),
+    h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
+    exportB);
+  const upd = () => {
+    if (document.activeElement !== nameIn) nameIn.value = store.project.name;
+    cat.textContent = store.project.category || 'Inne';
+    undoB.disabled = !store.undoStack.length; redoB.disabled = !store.redoStack.length;
+    document.title = `${store.project.name} – Kadr`;
+  };
+  bus.on('project:changed', rafBatch(upd)); upd();
+}
+async function openExport() {
+  const m = await tryImport('../export/dialog.js');
+  if (typeof m?.openExportDialog === 'function') { try { await m.openExportDialog(); } catch (e) { console.error(e); toast('Błąd eksportu: ' + e.message, { kind: 'error' }); } }
+  else toast('Moduł eksportu jest jeszcze w budowie', { kind: 'warn' });
+}
+function showShortcuts() {
+  modal({ title: 'Skróty klawiszowe', width: 480, body: h('dl.shortcuts', SHORTCUTS.flatMap(([k, d]) => [h('dt', k.split(' / ').map((x, i) => [i ? ' / ' : '', h('kbd', x)])), h('dd', d)])), actions: [{ label: 'Zamknij', variant: 'primary' }] });
+}
+
+// ---------------- lewy panel ----------------
+function buildLeftPanel(el) {
+  const tabs = [
+    { id: 'media', label: 'Media', icon: 'film' },
+    { id: 'templates', label: 'Szablony', icon: 'template' },
+    { id: 'fx', label: 'Efekty', icon: 'sparkles' },
+  ];
+  const body = h('div.lp-body');
+  const bar = h('div.lp-tabs', { role: 'tablist' });
+  const show = id => {
+    layout.leftTab = id; saveLayout();
+    bar.querySelectorAll('.lp-tab').forEach(b => { b.classList.toggle('on', b.dataset.id === id); b.setAttribute('aria-selected', b.dataset.id === id); });
+    const pane = h('div.lp-pane');
+    body.replaceChildren(pane);
+    if (id === 'media') renderMediaPanel(pane);
+    else if (id === 'templates') mountExternal(pane, '../templates/panel.js', 'renderTemplateLibrary');
+    else mountExternal(pane, '../fx/panels.js', 'renderFxLibrary');
+  };
+  for (const t of tabs) {
+    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id: t.id } }, icon(t.icon, 15), h('span', t.label));
+    b.addEventListener('click', () => show(t.id));
+    bar.append(b);
+  }
+  el.replaceChildren(bar, body);
+  show(tabs.some(t => t.id === layout.leftTab) ? layout.leftTab : 'media');
+}
+
+// ---------------- podgląd ----------------
+let stage, canvas, safeEl, emptyEl, frameEl;
+function buildViewer() {
+  stage = document.getElementById('viewer-stage');
+  canvas = document.getElementById('preview-canvas');
+  frameEl = h('div.viewer-frame');
+  safeEl = h('div.safe-overlay', { hidden: !layout.safe },
+    h('div.safe-action'), h('div.safe-title'), h('div.safe-cross'),
+    h('span.safe-label.a', 'Bezpieczny obszar akcji 93%'), h('span.safe-label.t', 'Tytuły 90%'));
+  emptyEl = h('div.viewer-empty',
+    h('div.viewer-empty-ic', icon('logo', 34)),
+    h('strong', 'Zacznij od materiału'),
+    h('span', 'Zaimportuj wideo, audio lub obrazy i przeciągnij je na oś czasu.'),
+    button('Importuj media', openImport, { variant: 'primary', icon: 'import' }));
+  stage.append(frameEl, safeEl, emptyEl);
+  const fit = () => {
+    const p = store.project, r = stage.getBoundingClientRect();
+    const pad = 18, aw = Math.max(10, r.width - pad * 2), ah = Math.max(10, r.height - pad * 2);
+    const s = Math.min(aw / p.width, ah / p.height);
+    const w = Math.floor(p.width * s), hh = Math.floor(p.height * s);
+    const l = Math.round((r.width - w) / 2), t = Math.round((r.height - hh) / 2);
+    for (const el of [canvas, safeEl, frameEl]) Object.assign(el.style, { width: w + 'px', height: hh + 'px', left: l + 'px', top: t + 'px' });
+    zoomLabel.textContent = Math.round(s * 100 * (devicePixelRatio || 1)) + '%';
+  };
+  const zoomLabel = h('span.viewer-zoom');
+  stage.append(zoomLabel);
+  new ResizeObserver(fit).observe(stage);
+  const updEmpty = () => { emptyEl.hidden = store.project.tracks.some(t => t.clips.length); };
+  bus.on('project:changed', rafBatch(() => { fit(); updEmpty(); }));
+  fit(); updEmpty();
+}
+function setSafe(on) { layout.safe = on; saveLayout(); safeEl.hidden = !on; }
+
+// ---------------- transport ----------------
+function buildTransport(el) {
+  const fps = () => store.project.fps || 30;
+  const tc = h('div.tr-tc', { title: 'Kliknij, aby wpisać czas' });
+  const dur = h('div.tr-dur');
+  const playB = iconButton('play', () => transport.toggle(), { title: 'Odtwórz / pauza (Spacja)', size: 20, cls: 'tr-play' });
+  const loopB = iconButton('loop', () => { transport.setLoop(!store.loop); loopB.setActive(store.loop); }, { title: 'Pętla' });
+  loopB.setActive(!!store.loop);
+  const safeB = iconButton('safe', () => { setSafe(!layout.safe); safeB.setActive(layout.safe); }, { title: 'Bezpieczny obszar kadru' });
+  safeB.setActive(layout.safe);
+  const meter = h('div.tr-meter', { title: 'Poziom dźwięku' }, h('i.l'), h('i.r'));
+  el.replaceChildren(
+    h('div.tr-left', tc, dur),
+    h('div.tr-center',
+      iconButton('toStart', () => transport.toStart(), { title: 'Na początek (Home)' }),
+      iconButton('frameBack', () => transport.step(-1), { title: 'Klatka wstecz (←)' }),
+      playB,
+      iconButton('frameFwd', () => transport.step(1), { title: 'Klatka naprzód (→)' }),
+      iconButton('toEnd', () => transport.toEnd(), { title: 'Na koniec (End)' })),
+    h('div.tr-right', meter, loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
+  const upd = () => {
+    tc.textContent = timecode(store.playhead, fps());
+    dur.textContent = '/ ' + timecode(projectDuration(store.project), fps());
+  };
+  bus.on('playhead:changed', rafBatch(upd));
+  bus.on('project:changed', rafBatch(upd));
+  bus.on('playback:state', ({ playing }) => { playB.setIcon(playing ? 'pause' : 'play'); playB.classList.toggle('playing', playing); if (playing) runMeter(); });
+  bus.on('ui:loop', ({ loop }) => loopB.setActive(loop));
+  tc.addEventListener('click', () => {
+    const inp = h('input.tr-tc-in', { type: 'text', value: tc.textContent, spellcheck: false });
+    tc.replaceWith(inp); inp.focus(); inp.select();
+    const done = ok => {
+      if (!inp.isConnected) return;
+      inp.replaceWith(tc);
+      if (!ok) return;
+      const parts = inp.value.trim().split(/[:;.,]/).map(Number);
+      if (parts.some(isNaN) || !parts.length) return;
+      while (parts.length < 4) parts.unshift(0);
+      const [hh, mm, ss, ff] = parts.slice(-4);
+      transport.seek(hh * 3600 + mm * 60 + ss + ff / Math.round(fps()));
+    };
+    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  });
+  upd();
+  let mixer = null;
+  tryImport('../audio/mixer.js').then(m => { mixer = m?.mixer || null; if (!mixer?.getLevels) meter.hidden = true; });
+  const toW = db => `${clamp((db + 60) / 60, 0, 1) * 100}%`;
+  function runMeter() {
+    if (!mixer?.getLevels) return;
+    const tick = () => {
+      let lv = { l: -90, r: -90 }; try { lv = mixer.getLevels() || lv; } catch { }
+      meter.children[0].style.setProperty('--v', toW(lv.l)); meter.children[1].style.setProperty('--v', toW(lv.r));
+      if (store.playing) requestAnimationFrame(tick);
+      else { meter.children[0].style.setProperty('--v', '0%'); meter.children[1].style.setProperty('--v', '0%'); }
+    };
+    requestAnimationFrame(tick);
+  }
+}
+
+// ---------------- pasek stanu ----------------
+function buildStatusbar(el) {
+  const left = h('div.sb-item.sb-proj');
+  const engine = h('div.sb-item', { title: 'Silnik podglądu' });
+  const sel = h('div.sb-item.sb-sel');
+  const save = h('div.sb-item.sb-save');
+  el.replaceChildren(left, h('div.sb-sep'), engine, h('div.sb-sep'), sel, h('div.sb-spacer'), save);
+  engine.replaceChildren(h('i.sb-dot', { class: transport.hasEngine ? 'ok' : 'warn' }), transport.hasEngine ? 'Podgląd GPU' : 'Podgląd: moduł w budowie');
+  const upd = () => {
+    const p = store.project;
+    const clips = p.tracks.reduce((s, t) => s + t.clips.length, 0);
+    left.replaceChildren(icon('film', 13), `${p.width}×${p.height} · ${p.fps} kl/s · ${p.category || 'Inne'} · ${clips} klip(ów) · ${p.media.length} plik(ów)`);
+    sel.textContent = store.selection.length ? `Zaznaczono: ${store.selection.length}` : 'Wskazówka: przeciągnij media na oś czasu · S dzieli · M znacznik';
+  };
+  bus.on('project:changed', rafBatch(upd));
+  bus.on('selection:changed', upd);
+  bus.on('ui:save-state', ({ state, at, message }) => {
+    const t = new Date(at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    save.className = 'sb-item sb-save ' + state;
+    save.replaceChildren(h('i.sb-dot', { class: state === 'error' ? 'err' : state === 'saving' ? 'warn' : 'ok' }),
+      state === 'saving' ? 'Zapisywanie…' : state === 'error' ? 'Błąd autozapisu: ' + message : `Autozapis ${t}`);
+  });
+  transportReady.then(() => engine.replaceChildren(h('i.sb-dot', { class: transport.hasEngine ? 'ok' : 'warn' }), transport.hasEngine ? 'Podgląd GPU gotowy' : 'Podgląd: moduł w budowie'));
+  upd();
+}
+
+// ---------------- upuszczanie plików na okno ----------------
+function initFileDrop() {
+  const ov = h('div.drop-overlay', { hidden: true }, h('div.drop-overlay-card', icon('import', 30), h('strong', 'Upuść, aby zaimportować'), h('span', 'Na osi czasu – od razu wstawi klipy')));
+  document.body.append(ov);
+  let depth = 0;
+  const isFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  addEventListener('dragenter', e => { if (!isFiles(e)) return; depth++; ov.hidden = false; });
+  addEventListener('dragleave', e => { if (!isFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) ov.hidden = true; });
+  addEventListener('dragover', e => { if (isFiles(e)) e.preventDefault(); });
+  addEventListener('drop', e => {
+    depth = 0; ov.hidden = true;
+    if (!isFiles(e)) return;
+    e.preventDefault();
+    const files = [...e.dataTransfer.files];
+    const proj = files.find(f => /\.json$/i.test(f.name));
+    if (proj) { import('./project.js').then(m => m.loadProjectFile(proj)); return; }
+    importAndReport(files);
+  });
+  // timeline zatrzymuje propagację drop – schowaj nakładkę także wtedy
+  document.getElementById('timeline').addEventListener('drop', () => { depth = 0; ov.hidden = true; }, true);
+}

@@ -1,0 +1,56 @@
+/* Kadr – biblioteka szablonów i formularz parametrów (moduł D). Używa tokenów z tokens.css. */
+.kt-lib { display: flex; flex-direction: column; gap: 10px; padding: 10px; font-family: var(--font); color: var(--text-0); }
+.kt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.kt-chip { appearance: none; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-1); font: 500 12px var(--font);
+  padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease); }
+.kt-chip:hover { background: var(--bg-3); color: var(--text-0); }
+.kt-chip.is-on { background: color-mix(in srgb, var(--accent-3) 22%, var(--bg-2)); border-color: var(--accent-3); color: var(--text-0); }
+.kt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.kt-card { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: grab;
+  transition: transform .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease); outline: none; }
+.kt-card:hover, .kt-card:focus-visible { border-color: var(--accent-3); transform: translateY(-2px); box-shadow: var(--shadow); }
+.kt-card:active { cursor: grabbing; }
+.kt-card.is-drag { opacity: .5; }
+.kt-thumb-wrap { position: relative; aspect-ratio: 16 / 9; background: var(--bg-0); }
+.kt-thumb { width: 100%; height: 100%; display: block; }
+.kt-dur { position: absolute; right: 6px; bottom: 6px; font: 600 10px var(--mono); color: var(--text-0); background: rgba(0,0,0,.6); padding: 2px 5px; border-radius: var(--radius-sm); }
+.kt-meta { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px 8px; }
+.kt-name { font: 600 12px var(--font); color: var(--text-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-cat { font: 500 10px var(--font); color: var(--accent-3); text-transform: uppercase; letter-spacing: .06em; }
+.kt-hint { font: 400 11px var(--font); color: var(--text-2); padding: 2px 2px 6px; }
+
+.kt-panel { display: flex; flex-direction: column; gap: 12px; padding: 12px; font-family: var(--font); color: var(--text-0); }
+.kt-empty { color: var(--text-2); font-size: 12px; padding: 16px 4px; }
+.kt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.kt-title { font: 700 14px var(--font); }
+.kt-sub { font: 500 11px var(--font); color: var(--text-2); margin-top: 2px; }
+.kt-form { display: flex; flex-direction: column; gap: 10px; }
+.kt-row { display: flex; flex-direction: column; gap: 5px; }
+.kt-row-inline { flex-direction: row; align-items: center; justify-content: space-between; }
+.kt-label { font: 500 11px var(--font); color: var(--text-1); }
+.kt-input { width: 100%; box-sizing: border-box; background: var(--bg-2); color: var(--text-0); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 6px 8px; font: 400 12px var(--font); outline: none; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.kt-input:hover { background: var(--bg-3); }
+.kt-input:focus { border-color: var(--accent-3); background: var(--bg-1); }
+textarea.kt-input { resize: vertical; line-height: 1.45; min-height: 44px; }
+select.kt-input { cursor: pointer; }
+.kt-num { font-family: var(--mono); }
+.kt-colorrow { display: flex; gap: 6px; align-items: center; }
+.kt-color { width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; cursor: pointer; }
+.kt-color::-webkit-color-swatch-wrapper { padding: 3px; }
+.kt-color::-webkit-color-swatch { border: none; border-radius: 3px; }
+.kt-hex { font-family: var(--mono); text-transform: lowercase; }
+.kt-switch { position: relative; display: inline-block; width: 34px; height: 20px; flex: none; cursor: pointer; }
+.kt-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.kt-knob { position: absolute; inset: 0; background: var(--bg-3); border: 1px solid var(--line); border-radius: 999px; transition: background .15s var(--ease); }
+.kt-knob::after { content: ''; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; border-radius: 50%; background: var(--text-1); transition: transform .18s var(--ease), background .18s var(--ease); }
+.kt-switch input:checked + .kt-knob { background: color-mix(in srgb, var(--accent-3) 45%, var(--bg-3)); border-color: var(--accent-3); }
+.kt-switch input:checked + .kt-knob::after { transform: translateX(14px); background: #fff; }
+.kt-switch input:focus-visible + .kt-knob { box-shadow: 0 0 0 2px var(--accent-3); }
+.kt-btn { appearance: none; background: var(--bg-2); color: var(--text-0); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 5px 10px; font: 500 11px var(--font); cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease); }
+.kt-btn:hover { background: var(--bg-3); border-color: var(--accent-3); }
+.kt-wide { width: 100%; padding: 7px 10px; }
+.kt-region { position: relative; border-radius: var(--radius-sm); overflow: hidden; cursor: crosshair; user-select: none; touch-action: none; background: var(--bg-2); border: 1px solid var(--line); }
+.kt-region-img { display: block; width: 100%; height: auto; pointer-events: none; }
+.kt-region-rect { position: absolute; border: 2px solid var(--accent); background: rgba(255, 216, 77, .28); box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none; }

@@ -1,0 +1,387 @@
+// Kadr – mikser audio (moduł E).
+// Jeden graf Web Audio budowany tą samą funkcją dla podglądu (AudioContext) i eksportu (OfflineAudioContext),
+// więc to, co słychać w podglądzie, jest dokładnie tym, co trafia do pliku.
+//
+// Klip: AudioBufferSourceNode → fade (GainNode) → poziom (GainNode, gainDb + keyframe'y) → EQ 3-pasmowy
+//       → [kompresor głosu + make-up] → StereoPanner → szyna ścieżki (mute) → sesja → master → limiter → analizatory → wyjście.
+import { bus } from '../core/bus.js';
+import { store } from '../core/store.js';
+import { mediaRegistry } from '../core/media.js';
+import { clipEnd, projectDuration, valueAt } from '../core/model.js';
+
+const DEFAULT_SR = 48000;
+const LEAD = 0.06;          // s wyprzedzenia przy planowaniu startu (żeby nie uciąć pierwszej próbki)
+const XFADE = 0.03;         // s krzyżowego wyciszenia przy przeplanowaniu
+const KF_STEP = 1 / 50;     // rozdzielczość próbkowania keyframe'ów audio
+
+// ───────────────────────────── dekodowanie ─────────────────────────────
+const buffers = new Map();   // mediaId -> AudioBuffer | null (null = brak dźwięku / błąd)
+const pending = new Map();   // mediaId -> Promise<AudioBuffer|null>
+let decodeCtx = null;
+
+const dbToGain = db => (db <= -60 ? 0 : Math.pow(10, db / 20));
+const gainToDb = g => (g > 1e-6 ? 20 * Math.log10(g) : -Infinity);
+const projectSR = () => store.project?.sampleRate || DEFAULT_SR;
+
+function getDecodeCtx() {
+  const sr = projectSR();
+  if (!decodeCtx || decodeCtx.sampleRate !== sr) decodeCtx = new OfflineAudioContext(2, 1, sr);
+  return decodeCtx;
+}
+
+function mediaById(id) { return store.project.media.find(m => m.id === id); }
+function mediaHasAudio(m) { return !!m && m.kind !== 'image' && m.hasAudio !== false; }
+
+/** Dekoduje dźwięk pliku raz (cache po mediaId). Zwraca AudioBuffer albo null. */
+export function decodeMedia(mediaId) {
+  if (buffers.has(mediaId)) return Promise.resolve(buffers.get(mediaId));
+  if (pending.has(mediaId)) return pending.get(mediaId);
+  const file = mediaRegistry.file(mediaId);
+  const m = mediaById(mediaId);
+  if (!file || (m && !mediaHasAudio(m))) return Promise.resolve(null);
+  const p = (async () => {
+    try {
+      const ab = await file.arrayBuffer();
+      const buf = await getDecodeCtx().decodeAudioData(ab);
+      buffers.set(mediaId, buf);
+      bus.emit('audio:decoded', { mediaId });
+      return buf;
+    } catch (e) {
+      console.warn('[mixer] brak dźwięku lub błąd dekodowania', mediaId, e?.message || e);
+      buffers.set(mediaId, null);
+      return null;
+    } finally { pending.delete(mediaId); }
+  })();
+  pending.set(mediaId, p);
+  return p;
+}
+/** Zdekodowany bufor, jeśli już gotowy (bez czekania). */
+export function getAudioBuffer(mediaId) { return buffers.get(mediaId) || null; }
+
+function decodeAllKnown() {
+  for (const m of store.project.media) if (mediaHasAudio(m) && mediaRegistry.file(m.id)) decodeMedia(m.id);
+}
+
+// ───────────────────────────── budowa grafu ─────────────────────────────
+/** Lista klipów z dźwiękiem: [{track, clip}] (pomija szablony, obrazy, media bez dźwięku). */
+function audibleClips(project) {
+  const out = [];
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.type !== 'media' || !clip.mediaId) continue;
+      const m = project.media.find(x => x.id === clip.mediaId);
+      if (!mediaHasAudio(m)) continue;
+      out.push({ track, clip });
+    }
+  }
+  return out;
+}
+
+function makeMaster(ctx) {
+  const master = ctx.createGain();
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20;
+  limiter.attack.value = 0.001; limiter.release.value = 0.08;
+  master.connect(limiter);
+  return { master, limiter };
+}
+
+/** Ustawia/aktualizuje parametry węzłów klipu (bez przeplanowania). */
+function applyClipParams(nodes, clip, track, ctx, smooth) {
+  const a = clip.audio || {};
+  const set = (param, v) => {
+    if (smooth) param.setTargetAtTime(v, ctx.currentTime, 0.015);
+    else param.value = v;
+  };
+  if (!clip.keyframes?.['audio.gainDb']?.length) set(nodes.level.gain, a.mute ? 0 : dbToGain(a.gainDb ?? 0));
+  if (!clip.keyframes?.['audio.pan']?.length) set(nodes.pan.pan, Math.max(-1, Math.min(1, a.pan ?? 0)));
+  set(nodes.low.gain, a.eq?.low ?? 0);
+  set(nodes.mid.gain, a.eq?.mid ?? 0);
+  set(nodes.high.gain, a.eq?.high ?? 0);
+  set(nodes.trackGain.gain, track.muted ? 0 : 1);
+}
+
+/**
+ * Buduje i planuje graf dla przedziału projektu [fromT, toT) w kontekście ctx.
+ * Czas projektu fromT odpowiada czasowi kontekstu ctxStart.
+ * Zwraca {sources, clipNodes: Map(clipId → nodes), trackBuses: Map(trackId → GainNode)}.
+ */
+export function buildGraph(ctx, project, fromT, toT, ctxStart, dest, { meters = false } = {}) {
+  const sources = [];
+  const clipNodes = new Map();
+  const trackBuses = new Map();
+  for (const { track, clip } of audibleClips(project)) {
+    const buf = buffers.get(clip.mediaId);
+    if (!buf) continue;
+    const cs = clip.start, ce = clipEnd(clip), speed = clip.speed || 1;
+    const segStart = Math.max(fromT, cs), segEnd = Math.min(toT, ce);
+    if (segEnd - segStart <= 1e-4) continue;
+    const offset = (clip.in || 0) + (segStart - cs) * speed;
+    if (offset >= buf.duration) continue;
+    const srcDur = Math.min((segEnd - segStart) * speed, buf.duration - offset);
+    const when = ctxStart + (segStart - fromT);
+
+    let bus_ = trackBuses.get(track.id);
+    if (!bus_) { bus_ = ctx.createGain(); bus_.gain.value = track.muted ? 0 : 1; bus_.connect(dest); trackBuses.set(track.id, bus_); }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.playbackRate.value = speed;
+    const fade = ctx.createGain();
+    const level = ctx.createGain();
+    const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 200;
+    const mid = ctx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1500; mid.Q.value = 0.9;
+    const high = ctx.createBiquadFilter(); high.type = 'highshelf'; high.frequency.value = 6000;
+    const pan = ctx.createStereoPanner();
+    src.connect(fade); fade.connect(level); level.connect(low); low.connect(mid); mid.connect(high);
+    let tail = high;
+    const a = clip.audio || {};
+    if (a.compressor) {
+      // Preset "głos": wyrównanie dynamiki mowy + make-up gain.
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -26; comp.knee.value = 10; comp.ratio.value = 4;
+      comp.attack.value = 0.005; comp.release.value = 0.18;
+      const makeup = ctx.createGain(); makeup.gain.value = dbToGain(6);
+      tail.connect(comp); comp.connect(makeup); tail = makeup;
+    }
+    tail.connect(pan); pan.connect(bus_);
+
+    const nodes = { src, fade, level, low, mid, high, pan, trackGain: bus_ };
+    applyClipParams(nodes, clip, track, ctx, false);
+
+    // Obwiednia fade in/out (czas projektu → czas kontekstu).
+    const fi = Math.max(0, Math.min(a.fadeIn || 0, clip.duration));
+    const fo = Math.max(0, Math.min(a.fadeOut || 0, clip.duration));
+    const env = tt => {
+      let g = 1;
+      if (fi > 0 && tt < cs + fi) g = Math.min(g, Math.max(0, (tt - cs) / fi));
+      if (fo > 0 && tt > ce - fo) g = Math.min(g, Math.max(0, (ce - tt) / fo));
+      return g;
+    };
+    const toCtx = tt => ctxStart + (tt - fromT);
+    fade.gain.setValueAtTime(env(segStart), when);
+    const pts = [];
+    if (fi > 0) pts.push(cs + fi);
+    if (fo > 0) pts.push(ce - fo, ce);
+    for (const p of pts.sort((x, y) => x - y)) if (p > segStart && p <= segEnd + 1e-6) fade.gain.linearRampToValueAtTime(env(p), toCtx(p));
+
+    // Keyframe'y audio.gainDb / audio.pan (próbkowane).
+    const kfAuto = (path, param, map) => {
+      const kf = clip.keyframes?.[path];
+      if (!kf?.length) return;
+      if (a.mute && path === 'audio.gainDb') { param.value = 0; return; }
+      param.setValueAtTime(map(valueAt(clip, path, segStart - cs)), when);
+      for (let tt = segStart + KF_STEP; tt < segEnd; tt += KF_STEP) param.linearRampToValueAtTime(map(valueAt(clip, path, tt - cs)), toCtx(tt));
+    };
+    kfAuto('audio.gainDb', level.gain, dbToGain);
+    kfAuto('audio.pan', pan.pan, v => Math.max(-1, Math.min(1, v)));
+
+    if (meters) {
+      const split = ctx.createChannelSplitter(2);
+      const al = ctx.createAnalyser(), ar = ctx.createAnalyser();
+      al.fftSize = ar.fftSize = 1024;
+      pan.connect(split); split.connect(al, 0); split.connect(ar, 1);
+      nodes.analysers = [al, ar];
+    }
+
+    src.start(Math.max(when, ctx.currentTime), offset, srcDur);
+    sources.push(src);
+    clipNodes.set(clip.id, nodes);
+  }
+  return { sources, clipNodes, trackBuses };
+}
+
+// ───────────────────────────── kontekst czasu rzeczywistego ─────────────────────────────
+let ctx = null, masterChain = null, analysers = null;
+let session = null;          // {out: GainNode, sources, clipNodes, trackBuses, startT, ctxStart, sig}
+let running = false;
+let startT = 0, ctxStart = 0, perfStart = 0, lastT = 0;
+let useAudioClock = false;
+let lastNow = 0;
+
+function ensureCtx() {
+  if (ctx) return ctx;
+  try { ctx = new AudioContext({ sampleRate: projectSR(), latencyHint: 'playback' }); }
+  catch { ctx = new AudioContext({ latencyHint: 'playback' }); }
+  const { master, limiter } = makeMaster(ctx);
+  const split = ctx.createChannelSplitter(2);
+  const al = ctx.createAnalyser(), ar = ctx.createAnalyser();
+  al.fftSize = ar.fftSize = 2048;
+  limiter.connect(ctx.destination);
+  limiter.connect(split); split.connect(al, 0); split.connect(ar, 1);
+  masterChain = { master, limiter };
+  analysers = [al, ar];
+  ctx.addEventListener('statechange', () => {
+    // Kontekst ruszył dopiero teraz (np. po geście użytkownika) – przełącz na zegar audio bez skoku.
+    if (running && ctx.state === 'running' && !useAudioClock) startSession(mixer.now());
+  });
+  return ctx;
+}
+
+// Sygnatura "struktury" planowania – jeśli się zmieni, trzeba przeplanować źródła.
+function timingSig(project) {
+  const parts = [];
+  for (const { track, clip } of audibleClips(project)) {
+    const a = clip.audio || {};
+    parts.push([track.id, clip.id, clip.mediaId, clip.start, clip.in, clip.duration, clip.speed, a.fadeIn, a.fadeOut, !!a.compressor,
+      JSON.stringify(clip.keyframes?.['audio.gainDb'] || null), JSON.stringify(clip.keyframes?.['audio.pan'] || null),
+      buffers.get(clip.mediaId) ? 1 : 0].join(':'));
+  }
+  return parts.join('|');
+}
+
+function stopSession(fade = true) {
+  if (!session) return;
+  const s = session; session = null;
+  const t0 = ctx.currentTime;
+  try {
+    if (fade) { s.out.gain.setValueAtTime(s.out.gain.value, t0); s.out.gain.linearRampToValueAtTime(0, t0 + XFADE); }
+    for (const src of s.sources) { try { src.stop(fade ? t0 + XFADE + 0.01 : 0); } catch { /* już zatrzymany */ } }
+  } catch { /* ignore */ }
+  setTimeout(() => { try { s.out.disconnect(); } catch { /* ignore */ } }, (XFADE + 0.1) * 1000);
+}
+
+function startSession(fromT) {
+  ensureCtx();
+  stopSession(true);
+  const project = store.project;
+  const now = performance.now();
+  useAudioClock = ctx.state === 'running';
+  startT = fromT;
+  ctxStart = ctx.currentTime + LEAD;
+  perfStart = now + LEAD * 1000;
+  lastNow = fromT;
+  const out = ctx.createGain();
+  out.gain.setValueAtTime(0, ctx.currentTime);
+  out.gain.linearRampToValueAtTime(1, ctxStart + 0.005);
+  out.connect(masterChain.master);
+  const end = Math.max(projectDuration(project), fromT) + 0.5;
+  const g = buildGraph(ctx, project, fromT, end, ctxStart, out, { meters: true });
+  session = { out, ...g, sig: timingSig(project) };
+  // Doczytaj brakujące bufory; po zdekodowaniu przeplanuj.
+  for (const { clip } of audibleClips(project)) {
+    if (!buffers.has(clip.mediaId)) decodeMedia(clip.mediaId);
+  }
+}
+
+// Zegar kontekstu w czasie "tego, co właśnie słychać" (uwzględnia opóźnienie wyjścia).
+function audibleCtxTime() {
+  if (typeof ctx.getOutputTimestamp === 'function') {
+    const ts = ctx.getOutputTimestamp();
+    if (ts.contextTime > 0 && ts.performanceTime > 0) {
+      return ts.contextTime + Math.max(0, performance.now() - ts.performanceTime) / 1000;
+    }
+  }
+  return ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
+}
+
+export const mixer = {
+  /** Czas projektu (s) zsynchronizowany z tym, co słychać. */
+  now() {
+    if (!running) return lastT;
+    let t;
+    if (useAudioClock && ctx && ctx.state === 'running') t = startT + Math.max(0, audibleCtxTime() - ctxStart);
+    else t = startT + Math.max(0, performance.now() - perfStart) / 1000;
+    if (t < lastNow && lastNow - t < 0.05) t = lastNow; // monotoniczność przy drobnych drganiach zegara
+    lastNow = t;
+    return t;
+  },
+  isRunning() { return running; },
+  /** Start odtwarzania od czasu projektu fromT. Można wołać ponownie (np. seek w trakcie odtwarzania). */
+  play(fromT = store.playhead) {
+    ensureCtx();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    running = true;
+    startSession(Math.max(0, fromT));
+  },
+  stop() {
+    if (running) lastT = this.now();
+    running = false;
+    if (ctx) stopSession(true);
+  },
+  /** Poziomy w dBFS: {l, r} = szczyt, {lRms, rRms} = RMS. clipId – poziom pojedynczego klipu (w trakcie odtwarzania). */
+  getLevels(clipId) {
+    const silent = { l: -Infinity, r: -Infinity, lRms: -Infinity, rRms: -Infinity };
+    if (!ctx || !running) return silent;
+    const an = clipId ? session?.clipNodes.get(clipId)?.analysers : analysers;
+    if (!an) return silent;
+    const res = {};
+    an.forEach((a, i) => {
+      const data = levelBuf.length === a.fftSize ? levelBuf : (levelBuf = new Float32Array(a.fftSize));
+      a.getFloatTimeDomainData(data);
+      let pk = 0, sum = 0;
+      for (let k = 0; k < data.length; k++) { const v = data[k], av = v < 0 ? -v : v; if (av > pk) pk = av; sum += v * v; }
+      res[i ? 'r' : 'l'] = gainToDb(pk);
+      res[i ? 'rRms' : 'lRms'] = gainToDb(Math.sqrt(sum / data.length));
+    });
+    return res;
+  },
+  /** Miks offline przedziału [from, to) projektu → stereo AudioBuffer @ project.sampleRate. */
+  async renderOffline(from = 0, to = projectDuration(store.project)) {
+    const project = store.project;
+    const sr = projectSR();
+    await Promise.all(audibleClips(project).map(({ clip }) => decodeMedia(clip.mediaId)));
+    const length = Math.max(1, Math.ceil((to - from) * sr));
+    const off = new OfflineAudioContext({ numberOfChannels: 2, length, sampleRate: sr });
+    const { master, limiter } = makeMaster(off);
+    limiter.connect(off.destination);
+    buildGraph(off, project, from, to, 0, master);
+    return off.startRendering();
+  },
+  /** Czy projekt zawiera słyszalne klipy w przedziale. */
+  hasAudio(from = 0, to = Infinity) {
+    return audibleClips(store.project).some(({ clip, track }) => !track.muted && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
+  },
+  get context() { return ctx; },
+};
+let levelBuf = new Float32Array(0);
+
+function onProjectChanged({ reason } = {}) {
+  if (reason === 'load' || reason === 'import') decodeAllKnown();
+  if (!running || !session) return;
+  const project = store.project;
+  const sig = timingSig(project);
+  if (sig === session.sig) {
+    // Tylko parametry (gain/pan/EQ/mute) – aktualizacja na żywo bez przerwy w dźwięku.
+    for (const { track, clip } of audibleClips(project)) {
+      const n = session.clipNodes.get(clip.id);
+      if (n) { n.trackGain = session.trackBuses.get(track.id) || n.trackGain; applyClipParams(n, clip, track, ctx, true); }
+    }
+    return;
+  }
+  // Zmieniła się struktura (cięcie, przesunięcie, fade, kompresor…) – płynne przeplanowanie od bieżącego czasu.
+  if (reason === 'live') { scheduleRestart(); return; }
+  startSession(mixer.now());
+}
+let restartTimer = 0;
+function scheduleRestart() {
+  // Przy przeciąganiu suwaka fade'u nie przeplanowuj 60× na sekundę.
+  if (restartTimer) return;
+  restartTimer = setTimeout(() => { restartTimer = 0; if (running) startSession(mixer.now()); }, 120);
+}
+
+let inited = false;
+/** Inicjalizacja (bez tworzenia AudioContext – powstaje leniwie przy pierwszym play()). */
+export async function initMixer() {
+  if (inited) return mixer;
+  inited = true;
+  bus.on('media:added', ({ media }) => { if (mediaHasAudio(media)) decodeMedia(media.id); });
+  bus.on('project:changed', onProjectChanged);
+  bus.on('audio:decoded', ({ mediaId }) => {
+    if (running && session && audibleClips(store.project).some(({ clip }) => clip.mediaId === mediaId)) startSession(mixer.now());
+  });
+  // Siatka bezpieczeństwa – gdyby odtwarzacz nie wołał mixer.play/stop bezpośrednio.
+  bus.on('playback:state', ({ playing }) => {
+    if (playing && !running) mixer.play(store.playhead);
+    else if (!playing && running) mixer.stop();
+  });
+  bus.on('playhead:changed', ({ t }) => { if (!running) lastT = t; });
+  // Pierwszy gest użytkownika odblokowuje dźwięk (polityka autoplay).
+  const unlock = () => { ensureCtx(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
+  window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+  window.addEventListener('keydown', unlock, { once: true, capture: true });
+  decodeAllKnown();
+  return mixer;
+}
+
+/** Usuwa zdekodowany dźwięk z pamięci podręcznej (np. po podmianie pliku). */
+export function forgetMedia(mediaId) { buffers.delete(mediaId); }

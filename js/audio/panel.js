@@ -1,0 +1,194 @@
+// Kadr – panel Audio w inspektorze + mierniki poziomu (moduł E).
+import { store } from '../core/store.js';
+import { bus } from '../core/bus.js';
+import { DEFAULT_AUDIO } from '../core/model.js';
+import { mixer } from './mixer.js';
+import { getSourcePeak } from './waveform.js';
+import { ensureExportCss } from '../export/style.js';
+
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const fmtDb = v => (v <= -60 ? '−∞ dB' : `${v > 0 ? '+' : ''}${v.toFixed(1).replace('-', '−')} dB`);
+const fmtPan = v => (Math.abs(v) < 0.005 ? 'Środek' : v < 0 ? `L ${Math.round(-v * 100)}` : `P ${Math.round(v * 100)}`);
+const fmtSec = v => `${v.toFixed(2)} s`;
+
+function getAudio(p, clipId) {
+  for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === clipId); if (c) { c.audio = { ...DEFAULT_AUDIO(), ...(c.audio || {}) }; c.audio.eq = { ...DEFAULT_AUDIO().eq, ...(c.audio.eq || {}) }; return c.audio; } }
+  return null;
+}
+
+// Mutacja jednorazowa (przyciski / przełączniki) – z historią undo.
+function commit(clipId, fn, reason = 'audio') { store.update(p => { const a = getAudio(p, clipId); if (a) fn(a); }, reason); }
+
+/** Suwak z etykietą i wartością; gest: beginGesture → live → commitGesture. */
+function slider({ label, min, max, step, value, def, fmt, onSet, clipId, vertical = false }) {
+  const row = h('div', vertical ? 'ka-eqband' : 'ka-row');
+  const lab = h('label', 'ka-label', label);
+  const val = h('span', 'ka-value', fmt(value));
+  const inp = h('input', 'ka-range'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = value;
+  if (vertical) inp.setAttribute('orient', 'vertical');
+  let inGesture = false;
+  const begin = () => { if (!inGesture) { inGesture = true; store.beginGesture(); } };
+  const end = () => { if (inGesture) { inGesture = false; store.commitGesture(); bus.emit('project:changed', { reason: 'audio' }); } };
+  const apply = v => { val.textContent = fmt(v); store.live(p => { const a = getAudio(p, clipId); if (a) onSet(a, v); }); };
+  inp.addEventListener('pointerdown', begin);
+  inp.addEventListener('input', () => { begin(); apply(parseFloat(inp.value)); });
+  inp.addEventListener('change', end);
+  inp.addEventListener('pointerup', end);
+  inp.addEventListener('blur', end);
+  inp.addEventListener('dblclick', () => { inp.value = def; begin(); apply(def); end(); });
+  inp.title = 'Dwuklik – wartość domyślna';
+  if (vertical) row.append(val, inp, lab); else row.append(lab, inp, val);
+  return row;
+}
+
+function toggle(label, on, onChange, extraCls = '') {
+  const b = h('button', `ka-toggle ${extraCls} ${on ? 'on' : ''}`, `<span class="ka-dot"></span>${label}`);
+  b.type = 'button'; b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  b.addEventListener('click', () => onChange(!on));
+  return b;
+}
+
+// ───────────────────────────── miernik ─────────────────────────────
+const METER_MIN = -60;
+const dbPos = db => Math.max(0, Math.min(1, (db - METER_MIN) / -METER_MIN));
+
+/** Rysuje miernik L/R na canvasie; pętla rAF działa, dopóki canvas jest w dokumencie. */
+function runMeter(canvas, { vertical, clipId } = {}) {
+  const ctx2 = canvas.getContext('2d');
+  const hold = [{ v: -Infinity, t: 0 }, { v: -Infinity, t: 0 }];
+  const smooth = [-Infinity, -Infinity];
+  const css = getComputedStyle(document.documentElement);
+  const col = k => css.getPropertyValue(k).trim();
+  const C = { bg: col('--bg-0') || '#0f1013', ok: col('--accent-2') || '#3ec7b8', warn: col('--warn') || '#ffc857', hot: col('--danger') || '#ff5470', tick: col('--line') || '#2c303a' };
+  let raf = 0;
+  const frame = () => {
+    if (!canvas.isConnected) { cancelAnimationFrame(raf); return; }
+    raf = requestAnimationFrame(frame);
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
+    if (!W || !H) return;
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const lv = mixer.getLevels(clipId);
+    const now = performance.now();
+    const vals = [lv.l, lv.r];
+    ctx2.clearRect(0, 0, W, H);
+    ctx2.fillStyle = C.bg; ctx2.fillRect(0, 0, W, H);
+    const gap = Math.max(1, Math.round(2 * dpr));
+    for (let i = 0; i < 2; i++) {
+      // balistyka: szybki atak, wolny powrót
+      const v = vals[i];
+      smooth[i] = !isFinite(smooth[i]) || v > smooth[i] ? v : Math.max(v, smooth[i] - 0.6);
+      if (v > hold[i].v || now - hold[i].t > 1200) hold[i] = { v, t: now };
+      const p = dbPos(smooth[i]), ph = dbPos(hold[i].v);
+      const len = vertical ? H : W;
+      const thick = vertical ? (W - gap) / 2 : (H - gap) / 2;
+      const off = i * (thick + gap);
+      const grad = vertical ? ctx2.createLinearGradient(0, H, 0, 0) : ctx2.createLinearGradient(0, 0, W, 0);
+      grad.addColorStop(0, C.ok); grad.addColorStop(dbPos(-12), C.ok); grad.addColorStop(dbPos(-6), C.warn); grad.addColorStop(dbPos(-1), C.hot); grad.addColorStop(1, C.hot);
+      ctx2.fillStyle = grad;
+      if (vertical) ctx2.fillRect(off, H - p * len, thick, p * len); else ctx2.fillRect(0, off, p * len, thick);
+      if (ph > 0) {
+        ctx2.fillStyle = hold[i].v > -1 ? C.hot : '#eceef2';
+        const hp = Math.max(1, Math.round(dpr * 1.5));
+        if (vertical) ctx2.fillRect(off, H - ph * len, thick, hp); else ctx2.fillRect(ph * len - hp, off, hp, thick);
+      }
+    }
+    // podziałka co 6 dB
+    ctx2.fillStyle = 'rgba(15,16,19,.55)';
+    for (let db = -54; db < 0; db += 6) {
+      const p = dbPos(db);
+      if (vertical) ctx2.fillRect(0, Math.round(H - p * H), W, 1); else ctx2.fillRect(Math.round(p * W), 0, 1, H);
+    }
+  };
+  raf = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(raf);
+}
+
+/** Mały pionowy miernik L/R mastera (np. obok transportu). Zwraca funkcję sprzątającą. */
+export function renderMasterMeter(el) {
+  ensureExportCss();
+  el.classList.add('ka-master-meter');
+  el.innerHTML = '';
+  el.title = 'Poziom wyjścia (L / P), dBFS';
+  const cv = h('canvas', 'ka-meter-v');
+  el.append(cv);
+  return runMeter(cv, { vertical: true });
+}
+
+// ───────────────────────────── panel ─────────────────────────────
+/** Panel Audio dla klipu (gain, pan, fade, EQ, kompresor, wyciszenie, normalizacja, miernik). */
+export function renderAudioPanel(el, clip) {
+  ensureExportCss();
+  el.innerHTML = '';
+  const root = h('div', 'ka-panel');
+  el.append(root);
+  const media = clip && clip.type === 'media' ? store.project.media.find(m => m.id === clip.mediaId) : null;
+  if (!clip || !media || media.kind === 'image' || media.hasAudio === false) {
+    root.append(h('div', 'ka-empty', clip?.type === 'template'
+      ? 'Szablony są nieme – dodaj muzykę lub lektora na ścieżce audio.'
+      : 'Zaznacz klip z dźwiękiem, aby ustawić głośność, panoramę, EQ i fade.'));
+    return;
+  }
+  const id = clip.id;
+  const a = { ...DEFAULT_AUDIO(), ...(clip.audio || {}) };
+  const eq = { ...DEFAULT_AUDIO().eq, ...(a.eq || {}) };
+
+  // Nagłówek z miernikiem
+  const head = h('div', 'ka-head');
+  const title = h('div', 'ka-title', `<span class="ka-chip"></span>${media.name ? escapeHtml(media.name) : 'Klip'}`);
+  const meter = h('canvas', 'ka-meter-h');
+  head.append(title, meter);
+  root.append(head);
+  runMeter(meter, { clipId: id });
+
+  // Głośność
+  const secVol = section('Głośność');
+  secVol.append(slider({ label: 'Wzmocnienie', min: -60, max: 12, step: 0.1, value: a.gainDb, def: 0, fmt: fmtDb, clipId: id, onSet: (x, v) => { x.gainDb = v; } }));
+  secVol.append(slider({ label: 'Panorama', min: -1, max: 1, step: 0.01, value: a.pan, def: 0, fmt: fmtPan, clipId: id, onSet: (x, v) => { x.pan = v; } }));
+  const actions = h('div', 'ka-actions');
+  const norm = h('button', 'ka-btn', 'Normalizuj');
+  norm.type = 'button'; norm.title = 'Ustaw wzmocnienie tak, by szczyt fragmentu klipu wynosił −1 dBFS';
+  norm.addEventListener('click', async () => {
+    norm.disabled = true; norm.textContent = 'Analiza…';
+    try {
+      const f = store.findClip(id)?.clip || clip;
+      const peak = await getSourcePeak(f.mediaId, f.in || 0, (f.in || 0) + f.duration * (f.speed || 1));
+      if (peak <= 1e-5) { norm.textContent = 'Cisza'; setTimeout(() => { norm.textContent = 'Normalizuj'; norm.disabled = false; }, 1200); return; }
+      const g = Math.max(-60, Math.min(12, -1 - 20 * Math.log10(peak)));
+      commit(id, x => { x.gainDb = Math.round(g * 10) / 10; }, 'audio-normalize');
+    } catch (e) { console.error(e); norm.textContent = 'Błąd'; norm.disabled = false; }
+  });
+  actions.append(norm, toggle('Wycisz klip', !!a.mute, v => commit(id, x => { x.mute = v; }), 'ka-mute'));
+  secVol.append(actions);
+
+  // Fade
+  const maxFade = Math.max(0.1, Math.min(10, clip.duration / 2));
+  const secFade = section('Narastanie i wygaszanie');
+  secFade.append(slider({ label: 'Fade in', min: 0, max: maxFade, step: 0.01, value: Math.min(a.fadeIn, maxFade), def: 0, fmt: fmtSec, clipId: id, onSet: (x, v) => { x.fadeIn = v; } }));
+  secFade.append(slider({ label: 'Fade out', min: 0, max: maxFade, step: 0.01, value: Math.min(a.fadeOut, maxFade), def: 0, fmt: fmtSec, clipId: id, onSet: (x, v) => { x.fadeOut = v; } }));
+
+  // EQ
+  const secEq = section('Korektor (EQ)');
+  const bands = h('div', 'ka-eq');
+  const eqFmt = v => `${v > 0 ? '+' : ''}${v.toFixed(1).replace('-', '−')}`;
+  bands.append(
+    slider({ label: 'Niskie<small>200 Hz</small>', min: -15, max: 15, step: 0.5, value: eq.low, def: 0, fmt: eqFmt, clipId: id, vertical: true, onSet: (x, v) => { x.eq = { ...x.eq, low: v }; } }),
+    slider({ label: 'Średnie<small>1,5 kHz</small>', min: -15, max: 15, step: 0.5, value: eq.mid, def: 0, fmt: eqFmt, clipId: id, vertical: true, onSet: (x, v) => { x.eq = { ...x.eq, mid: v }; } }),
+    slider({ label: 'Wysokie<small>6 kHz</small>', min: -15, max: 15, step: 0.5, value: eq.high, def: 0, fmt: eqFmt, clipId: id, vertical: true, onSet: (x, v) => { x.eq = { ...x.eq, high: v }; } }),
+  );
+  secEq.append(bands);
+  const eqReset = h('button', 'ka-link', 'Wyzeruj EQ'); eqReset.type = 'button';
+  eqReset.addEventListener('click', () => commit(id, x => { x.eq = { low: 0, mid: 0, high: 0 }; }));
+  secEq.append(eqReset);
+
+  // Dynamika
+  const secDyn = section('Dynamika');
+  secDyn.append(toggle('Kompresor głosu', !!a.compressor, v => commit(id, x => { x.compressor = v; })));
+  secDyn.append(h('p', 'ka-hint', 'Wyrównuje głośność mowy (próg −26 dB, 4:1, +6 dB). Master ma zawsze limiter −1,5 dBFS.'));
+
+  root.append(secVol, secFade, secEq, secDyn);
+
+  function section(name) { const s = h('section', 'ka-sec'); s.append(h('h4', 'ka-sec-title', name)); return s; }
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

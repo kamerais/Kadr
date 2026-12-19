@@ -1,0 +1,24 @@
+/* Wspólne tokeny wyglądu "Kadr" – używaj zmiennych, nie wpisuj kolorów na sztywno. */
+:root {
+  --bg-0: #0f1013;      /* tło aplikacji */
+  --bg-1: #16181d;      /* panele */
+  --bg-2: #1d2027;      /* pola, karty */
+  --bg-3: #262a33;      /* hover */
+  --line: #2c303a;      /* obramowania */
+  --text-0: #eceef2;
+  --text-1: #a7adba;
+  --text-2: #6b7180;
+  --accent: #ff7a45;    /* koral – główny akcent */
+  --accent-2: #3ec7b8;  /* morski – drugi akcent (audio, sukces) */
+  --accent-3: #8b7cff;  /* fiolet – szablony / AI */
+  --warn: #ffc857;
+  --danger: #ff5470;
+  --clip-video: #3a5f9e;
+  --clip-audio: #2f7d73;
+  --clip-template: #6a55c9;
+  --radius: 8px; --radius-sm: 5px;
+  --font: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  --shadow: 0 8px 28px rgba(0,0,0,.45);
+  --ease: cubic-bezier(.2,.8,.2,1);
+}
