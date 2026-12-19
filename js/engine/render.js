@@ -213,10 +213,14 @@ async function renderWith(comp, project, t, mode) {
 /**
  * Renderuje kompozycję w czasie t.
  * @param {number} t
- * @param {{exact?:boolean, canvas?:HTMLCanvasElement|OffscreenCanvas, project?:object}} opts
+ * @param {{exact?:boolean, canvas?:HTMLCanvasElement|OffscreenCanvas, project?:object, hideTrackRoles?:string[]}} opts
  * @returns {Promise<HTMLCanvasElement|OffscreenCanvas>}
  */
-export async function renderAt(t, { exact = false, canvas = null, project = store.project } = {}) {
+export async function renderAt(t, { exact = false, canvas = null, project = store.project, hideTrackRoles = null } = {}) {
+  // Ukrycie ścieżek o danej roli (np. 'subtitles' – eksport z przekadrowaniem rysuje napisy osobno w rozdzielczości wyjścia).
+  if (hideTrackRoles?.length && project.tracks.some(tr => hideTrackRoles.includes(tr.role))) {
+    project = { ...project, tracks: project.tracks.map(tr => hideTrackRoles.includes(tr.role) ? { ...tr, hidden: true } : tr) };
+  }
   let comp;
   if (canvas) comp = compFor(canvas, { preserveDrawingBuffer: true });
   else if (exact) {
