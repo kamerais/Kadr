@@ -44,7 +44,7 @@ function loadVideo(url) {
 export function getPoster(media) {
   if (!media) return Promise.resolve(null);
   if (posters.has(media.id)) return posters.get(media.id);
-  const url = mediaRegistry.url(media.id);
+  const url = mediaRegistry.previewUrl(media.id); // proxy, jeśli jest – szybciej
   if (!url || media.kind === 'audio') return Promise.resolve(null);
   const p = enqueue(async () => {
     if (media.kind === 'image') {
@@ -66,7 +66,7 @@ export function getStrip(mediaId) {
   const s = strips.get(mediaId);
   if (s) return s;
   const media = store.project.media.find(m => m.id === mediaId);
-  const url = mediaRegistry.url(mediaId);
+  const url = mediaRegistry.previewUrl(mediaId);
   if (!media || !url || media.kind === 'audio') return null;
   const st = { step: 1, frames: [], done: false };
   strips.set(mediaId, st);

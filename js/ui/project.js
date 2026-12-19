@@ -281,6 +281,7 @@ export async function deleteProjectById(id) {
     const drop = (keys || []).filter(k => !used.has(k));
     if (drop.length) await idb('files', 'readwrite', s => { for (const k of drop) s.delete(k); });
   } catch (e) { console.warn('[Kadr] sprzątanie plików:', e.message); }
+  await (await tryImport('../proxy/proxy.js'))?.pruneProxies?.(used); // lżejsze kopie nieużywanych plików
   if (id === store.project.id) { persistCurrent = false; fileHandle = null; store.load(ensureProjectFields(createProject())); }
   bus.emit('projects:changed', { id });
 }

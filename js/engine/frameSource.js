@@ -56,7 +56,7 @@ let gen = 0;            // numer bieżącej klatki renderu (blokuje elementy uż
 let entrySeq = 0;
 
 function createEntry(mediaId) {
-  const url = mediaRegistry.url(mediaId);
+  const url = mediaRegistry.previewUrl(mediaId); // proxy (lżejsza kopia), jeśli jest – tylko podgląd
   if (!url) return null;
   const v = document.createElement('video');
   v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto';
@@ -65,7 +65,7 @@ function createEntry(mediaId) {
   v.src = url;
   host().appendChild(v);
   const entry = {
-    id: ++entrySeq, mediaId, video: v, owner: null, usedGen: -1, lastUsed: performance.now(),
+    id: ++entrySeq, mediaId, video: v, proxy: url !== mediaRegistry.url(mediaId), owner: null, usedGen: -1, lastUsed: performance.now(),
     target: null, issued: null, seeking: false, waiters: [], lastResync: 0,
     loaded: new Promise(res => {
       if (v.readyState >= 2) return res();
@@ -143,6 +143,10 @@ function seekTo(e, time) {
 const frameOf = e => {
   const v = e.video;
   if (v.readyState < 2 || !v.videoWidth) return null;
+  // Proxy ma mniej pikseli – podajemy rozmiar oryginału, żeby dopasowanie, transformacje i efekty
+  // wyglądały identycznie jak przy pełnej rozdzielczości (kompozytor tylko skaluje teksturę).
+  const m = e.proxy ? mediaInfo(e.mediaId) : null;
+  if (m?.width && m?.height) return { image: v, width: m.width, height: m.height, key: 'v' + e.id, static: false, proxy: true };
   return { image: v, width: v.videoWidth, height: v.videoHeight, key: 'v' + e.id, static: false };
 };
 
@@ -402,6 +406,11 @@ export function disposeExact() {
   streams.clear();
   for (const p of inputs.values()) p.then(x => x.input.dispose?.()).catch(() => {});
   inputs.clear();
+}
+
+/** Zwalnia elementy podglądu <video> pliku (np. po włączeniu/wyłączeniu proxy) – powstaną na nowo z właściwym adresem. */
+export function forgetPreview(mediaId) {
+  const l = pool.get(mediaId); if (l) [...l].forEach(destroyEntry);
 }
 
 /** Zapomina wszystko o pliku mediów (np. po podmianie na przekodowaną wersję). */
