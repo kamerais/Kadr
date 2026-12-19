@@ -11,7 +11,7 @@ export const SHORTCUTS = [
   ['Home / End', 'Początek / koniec'], ['S', 'Podziel w głowicy'], ['Delete', 'Usuń (Shift: zamknij lukę)'],
   ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y', 'Cofnij / ponów'], ['Ctrl+S', 'Zapisz projekt'], ['Ctrl+O', 'Otwórz projekt'], ['Ctrl+D', 'Duplikuj'],
   ['Ctrl+A', 'Zaznacz wszystko'], ['M', 'Dodaj znacznik'], ['+ / -', 'Przybliż / oddal oś'], ['Shift+Z', 'Dopasuj oś'],
-  ['V / C', 'Narzędzie zaznaczania / żyletka'], ['N', 'Przyciąganie'], ['Esc', 'Anuluj przeciąganie / odznacz'],
+  ['V / C', 'Narzędzie zaznaczania / żyletka'], ['N', 'Przyciąganie'], ['Shift+1 … Shift+6', 'Strony: Montaż, Cięcie, Kolor, Audio, Efekty, Grafika'], ['Esc', 'Anuluj przeciąganie / odznacz'],
 ];
 
 export function initShortcuts() {
@@ -20,7 +20,7 @@ export function initShortcuts() {
 
 function onKey(e) {
   if (isTyping(e)) return;
-  if (document.querySelector('#modal-root .k-backdrop')) return; // otwarte okno modalne
+  if (document.querySelector('#modal-root .k-backdrop, .home:not([hidden])')) return; // otwarte okno modalne / ekran projektów
   const mod = e.ctrlKey || e.metaKey, k = e.key;
   const done = () => { e.preventDefault(); e.stopPropagation(); };
   if (mod) {

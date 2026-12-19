@@ -14,6 +14,15 @@ export function setPreviewCanvas(canvas) {
 }
 export const previewCompositor = () => previewComp;
 
+// Obserwatorzy narysowanej klatki podglądu (miniatury projektów, wektoroskopy).
+// Wołani synchronicznie zaraz po rysowaniu – wtedy bufor WebGL jest jeszcze czytelny (drawImage).
+const drawnHooks = new Set();
+export function onPreviewDrawn(fn) { drawnHooks.add(fn); return () => drawnHooks.delete(fn); }
+function emitDrawn(playing) {
+  if (!drawnHooks.size || !previewComp) return;
+  for (const fn of drawnHooks) { try { fn(previewComp.canvas, { playing }); } catch (e) { warnOnce('drawnHook', 'hook podglądu', e); } }
+}
+
 function compFor(canvas, opts) {
   let c = comps.get(canvas);
   if (!c) { c = new Compositor(canvas, opts); comps.set(canvas, c); }
@@ -236,5 +245,6 @@ export async function renderPreview(t, { playing = false, project = store.projec
   const r = await renderWith(previewComp, project, t, playing ? 'play' : 'seek');
   if (token !== previewToken) { for (const c of r.g.closers) c.close(); return false; }
   r.draw();
+  emitDrawn(playing);
   return true;
 }
