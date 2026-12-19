@@ -50,3 +50,36 @@
 .mo-tag { font-size: 9.5px; padding: 0 5px; border-radius: 7px; background: color-mix(in srgb, var(--accent-3) 22%, var(--bg-3)); color: var(--text-0); cursor: pointer; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
 .mo-tag.more { background: var(--bg-3); color: var(--text-2); cursor: default; }
 .media-card.picked { border-color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 10%, var(--bg-2)); }
+
+/* ───────── nagrywanie ───────── */
+.rc-panel .k-section { padding-top: 2px; }
+.rc-panel .k-btn-primary, .rc-panel .k-btn-danger { width: 100%; justify-content: center; }
+.rc-hint { font-size: 11px; line-height: 1.45; color: var(--text-2); }
+.rc-row2 { display: grid; grid-template-columns: 1fr 96px; gap: 8px; align-items: end; }
+.rc-meter-row { display: flex; align-items: center; gap: 8px; }
+.rc-meter { flex: 1; height: 6px; border-radius: 3px; background: var(--bg-0); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+.rc-meter i { display: block; height: 100%; width: var(--v, 0%); background: linear-gradient(90deg, var(--accent-2) 0 70%, var(--warn) 70% 88%, var(--danger) 88%); transition: width .06s linear; }
+.rc-takes { display: flex; flex-direction: column; gap: 8px; }
+.rc-take-group { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); padding: 6px; }
+.rc-take-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-1); padding: 0 2px 4px; }
+.rc-take-head em { margin-left: auto; font-style: normal; font-weight: 500; color: var(--text-2); font-size: 10.5px; }
+.rc-take { display: flex; align-items: center; gap: 7px; padding: 3px 2px; border-radius: 5px; font-size: 12px; }
+.rc-take.used { background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+.rc-take-play { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg-3); color: var(--text-0); display: grid; place-items: center; cursor: pointer; }
+.rc-take-play.on { background: var(--accent-2); color: #08110f; }
+.rc-take-d { color: var(--text-2); font: 11px var(--mono); margin-left: auto; }
+.rc-take-on { font-size: 10.5px; font-weight: 600; color: var(--accent-2); padding: 0 6px; }
+.rc-count { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; font: 800 160px var(--font); color: #fff; text-shadow: 0 10px 40px rgba(0,0,0,.6); background: rgba(6,7,9,.35); pointer-events: none; }
+.rc-count.pop { animation: rc-pop 1s var(--ease); }
+@keyframes rc-pop { from { transform: scale(1.4); opacity: 0; } 25% { opacity: 1; } to { transform: scale(.9); opacity: .2; } }
+.rc-bar { position: fixed; z-index: 240; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 22px; background: #1c1f26; border: 1px solid color-mix(in srgb, var(--danger) 60%, var(--line)); box-shadow: var(--shadow); font-size: 12.5px; }
+.rc-bar-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: rc-blink 1s infinite; }
+@keyframes rc-blink { 50% { opacity: .25; } }
+.rc-bar-time { font: 600 12.5px var(--mono); color: var(--text-0); min-width: 38px; }
+.rc-bar-meter { width: 70px; height: 5px; border-radius: 3px; background: var(--bg-0); overflow: hidden; }
+.rc-bar-lvl { display: block; height: 100%; background: var(--accent-2); }
+.rc-src-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-height: 60vh; overflow: auto; margin-top: 10px; }
+.rc-src { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); color: var(--text-0); cursor: pointer; font: 12px var(--font); text-align: left; }
+.rc-src:hover { border-color: var(--accent); }
+.rc-src img, .rc-src-ph { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #000; border-radius: 4px; display: grid; place-items: center; color: var(--text-2); }
+.rc-src span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

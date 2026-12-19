@@ -182,6 +182,7 @@ const LEFT_TABS = {
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
   markers: { label: 'Znaczniki', icon: 'marker', mount: pane => mountExternal(pane, './markers.js', 'renderMarkersPanel') },
   subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
+  record: { label: 'Nagraj', icon: 'record', mount: pane => mountExternal(pane, '../record/panel.js', 'renderRecordPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;

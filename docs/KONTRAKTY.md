@@ -20,7 +20,7 @@ Teksty interfejsu po polsku.
   transform.x/y w pikselach projektu względem środka; scale 1 = dopasowanie (contain) do kadru.
   Film z dźwiękiem wstawiany na oś (`addMediaClip`) daje DWA klipy: obraz na ścieżce wideo i dźwięk (ten sam `mediaId`) na ścieżce audio, połączone polem `link` (wspólne id). Obraz ma wtedy `audio.detached = true` – mikser go pomija, dźwięk gra klip audio. Połączone klipy zaznaczają się, przesuwają, przycinają, tną i usuwają razem (Alt = tylko jeden). Menu klipu: „Odłącz obraz od dźwięku” / „Połącz” / „Wyodrębnij dźwięk” (dla starszych klipów, które grają dźwięk z obrazu). Klip wideo bez `audio.detached` (starsze projekty) nadal gra własny dźwięk. Klipy na ścieżkach audio – tylko dźwięk.
   Dekodowanie dźwięku (`decodeMedia`): najpierw mediabunny `AudioBufferSink` (strumieniowo – duże pliki, MOV/MKV, PCM; czasy bezwzględne jak klatki obrazu, wielokanałowy → stereo), zapasowo `decodeAudioData` dla plików < 1,5 GB. Przy błędzie zdarzenie `audio:decode-failed {mediaId}`.
-- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList)`.
+- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList, {meta})` (meta – dodatkowe pola mediów, np. `recorded:true`).
 - `js/ai/director.js` – zarezerwowane miejsce na reżysera AI (format planu w komentarzu).
 
 ## Moduły roju (kto jest właścicielem plików)
@@ -155,3 +155,9 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 - Przed / po: `toggleCompare(on)`; `render.js → setPreviewCompare(canvas|null, {only})` rysuje tę samą klatkę bez `color`, `effects` i ich klatek kluczowych drugim kompozytorem (tylko podgląd, eksport bez zmian). localStorage `kadr.viewer.v1`.
 ### Efekty retro – kategoria `retro` w `EFFECT_CATEGORIES`
 `ziarno`, `aberracja`, `vhs`, `glitch` oraz `tasma-8mm`, `crt`, `rgb-drgania`, `przeciek-swiatla`, `kompresja`; looki `kino-8mm`, `stary-telewizor`, `glitch-art`.
+### Nagrywanie – `js/record/capture.js`, `js/record/panel.js` (zakładka lewego panelu `record`, strony Montaż i Audio)
+- `startCapture({video?, audio?, name, fps})` – zapis MediaStreamTrack przez mediabunny (`MediaStreamVideoTrackSource/AudioTrackSource`) do MP4 (H.264 + AAC/Opus) albo WebM; zapis na bieżąco do OPFS (`nagrania/`). `stop() → File` (`file.recordedDuration`).
+- Lektor: ścieżka audio z `role:'voiceover'` („Lektor”). Media nagrań: `recorded:true`, `take:{group, n, start}`; klip: `take:{group, n}`. Nowe nagranie zaczęte ±0,3 s od klipu z dublem = kolejny dubel tej samej kwestii (poprzedni schodzi z osi, zostaje w bibliotece).
+- Ekran + kamerka: osobne pliki; ekran przez `addMediaClip`, kamerka na ścieżce wideo nad nim (obraz w obrazie, `opt.corner`/`camSize`).
+- Electron: `kadrDesktop.captureSources()/chooseCapture(id)` + `setDisplayMediaRequestHandler` (dźwięk systemu `loopback` na Windows).
+- `pickTrack` pomija ścieżki z `role` (Napisy, Lektor) przy automatycznym wyborze.

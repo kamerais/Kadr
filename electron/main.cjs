@@ -1,6 +1,6 @@
 // Kadr – powłoka desktopowa (Electron). Ładuje aplikację z własnego protokołu kadr://,
 // dzięki czemu działa jak bezpieczna strona (moduły ES, WebCodecs, WebGPU) bez lokalnego serwera.
-const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain, desktopCapturer, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -82,12 +82,47 @@ const template = [
 ipcMain.handle('kadr:gpu-info', () => app.getGPUFeatureStatus());
 ipcMain.handle('kadr:version', () => app.getVersion());
 
+// Nagrywanie ekranu (getDisplayMedia): Electron nie ma własnego okna wyboru – strona pokazuje własny wybór
+// (kadr:capture-sources → kadr:capture-choose), a ten handler oddaje wskazane źródło. Dźwięk systemu: 'loopback' (Windows).
+let chosenSource = null;
+ipcMain.handle('kadr:capture-sources', async () => {
+  const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
+  return list.map(s => ({ id: s.id, name: s.name, kind: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL() }));
+});
+ipcMain.handle('kadr:capture-choose', (e, id) => { chosenSource = id || null; return true; });
+function setupDisplayMedia() {
+  session.defaultSession.setDisplayMediaRequestHandler(async (req, callback) => {
+    try {
+      const list = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      const src = list.find(s => s.id === chosenSource) || list.find(s => s.id.startsWith('screen'));
+      chosenSource = null;
+      if (!src) return callback({});
+      callback({ video: src, ...(req.audioRequested && process.platform === 'win32' && src.id.startsWith('screen') ? { audio: 'loopback' } : {}) });
+    } catch (err) { console.error('[kadr] getDisplayMedia', err); callback({}); }
+  });
+}
+
+// Pobieranie plików z bibliotek dźwięków (Openverse / Wikimedia / Freesound / Jamendo) bez ograniczeń CORS strony.
+const FETCH_HOSTS = /(^|\.)(openverse\.org|wikimedia\.org|freesound\.org|jamendo\.com|ccmixter\.org)$/i;
+ipcMain.handle('kadr:fetch-audio', async (e, url) => {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !FETCH_HOSTS.test(u.hostname)) throw new Error('Niedozwolony adres: ' + u.hostname);
+  const res = await net.fetch(url, { redirect: 'follow' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const final = new URL(res.url || url);
+  if (!FETCH_HOSTS.test(final.hostname) && !/(^|\.)(amazonaws\.com|cloudfront\.net|jamendo\.com)$/i.test(final.hostname)) throw new Error('Niedozwolone przekierowanie: ' + final.hostname);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 200 * 1024 * 1024) throw new Error('Plik jest za duży');
+  return { data: buf, type: res.headers.get('content-type') || 'audio/mpeg' };
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     serveApp();
+    setupDisplayMedia();
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
