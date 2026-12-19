@@ -52,6 +52,7 @@ export async function initUI({ caps = {} } = {}) {
   initFileDrop();
   initSnapshot();
   initHome();
+  tryImport('../subs/panel.js').then(m => m?.initSubtitles?.()); // napisy: domyślnie wyłączone, tylko porządkowanie danych
   addEventListener('keydown', e => {
     // Shift+1…6 – przełączanie stron (jak klawisze stron w dużych montażówkach)
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || document.querySelector('#modal-root .k-backdrop, .home:not([hidden])')) return;
@@ -173,6 +174,7 @@ const LEFT_TABS = {
   fx: { label: 'Efekty', icon: 'sparkles', mount: pane => mountExternal(pane, '../fx/panels.js', 'renderFxLibrary') },
   scopes: { label: 'Wektoroskopy', icon: 'scope', mount: pane => mountExternal(pane, './scopes.js', 'renderScopes') },
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
+  subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;
@@ -188,7 +190,7 @@ function buildLeftPanel(el) {
   };
   for (const id of ids) {
     const t = LEFT_TABS[id];
-    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id } }, icon(t.icon, 15), h('span', t.label));
+    const b = h('button.lp-tab', { type: 'button', role: 'tab', dataset: { id }, title: t.label }, icon(t.icon, 15), h('span', t.label));
     b.addEventListener('click', () => show(id));
     bar.append(b);
   }
