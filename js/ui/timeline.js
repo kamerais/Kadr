@@ -866,7 +866,7 @@ function onContext(e) {
       { label: 'Podziel tutaj', icon: 'razor', disabled: locked, onClick: () => E.splitClip(c.id, t) },
       { label: 'Podziel w głowicy', icon: 'split', shortcut: 'S', disabled: locked, onClick: () => timeline.split() },
       { label: 'Duplikuj', icon: 'duplicate', shortcut: 'Ctrl+D', disabled: locked, onClick: () => E.duplicateClips() },
-      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'crossfade') },
+      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'przenikanie') },
       c.link ? { label: 'Odłącz obraz od dźwięku', icon: 'link', disabled: locked, onClick: () => E.unlinkClips([c.id]) } : null,
       E.canLink(store.project, store.selection) ? { label: 'Połącz obraz z dźwiękiem', icon: 'link', onClick: () => E.linkClips(store.selection) } : null,
       hit.row.track.kind === 'video' && E.mediaOf(store.project, c)?.kind === 'video' ? { label: 'Wykryj ujęcia i podziel…', icon: 'razor', disabled: locked, onClick: () => import('../tools/shots.js').then(m => m.openShotDetection(c)) } : null,
