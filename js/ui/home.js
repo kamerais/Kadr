@@ -116,6 +116,7 @@ function card(r) {
       { label: 'Otwórz', icon: 'open', onClick: () => open(r) },
       { label: 'Zmień nazwę', icon: 'edit', onClick: async () => { const v = await promptDialog('Zmień nazwę projektu', 'Nazwa', r.name); if (v?.trim()) renameProjectById(r.id, v.trim()); } },
       { label: 'Duplikuj', icon: 'duplicate', onClick: async () => { const c = await duplicateProjectById(r.id); if (c) toast(`Utworzono kopię „${c.name}”`, { kind: 'ok' }); } },
+      { label: 'Historia wersji…', icon: 'clock', onClick: async () => { await open(r); (await import('./history.js')).openHistoryDialog(); } },
       '-',
       { label: 'Usuń projekt', icon: 'trash', danger: true, onClick: async () => {
         if (!(await confirmDialog('Usunąć projekt?', `Projekt „${r.name}” zniknie z listy razem z kopiami plików zapisanymi w aplikacji. Twoje oryginalne pliki wideo na dysku zostaną nietknięte.`, 'Usuń', { danger: true }))) return;

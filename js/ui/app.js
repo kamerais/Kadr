@@ -16,6 +16,7 @@ import { openNewProjectDialog, openProjectSettings, saveProject, openProject, in
 import { PAGES, pageById, buildPageBar } from './pages.js';
 import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
+import { initHistory, openHistoryDialog } from './history.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -68,6 +69,7 @@ export async function initUI({ caps = {} } = {}) {
   applyPageToInspector();
   await transportReady;
   await initPersistence();
+  initHistory();
   window.__kadrUI = { timeline, transport, switchPage };
   openHome(); // ekran projektów na starcie
 }
@@ -143,7 +145,8 @@ function buildTopbar(el, caps) {
       button('Projekty', () => openHome(), { variant: 'ghost', icon: 'grid', title: 'Wszystkie projekty' }),
       button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
-      button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' })),
+      button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
+      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' })),
     h('div.tb-divider'),
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
     h('div.tb-divider'),
@@ -294,7 +297,7 @@ function buildStatusbar(el) {
   const left = h('div.sb-item.sb-proj');
   const engine = h('div.sb-item', { title: 'Silnik podglądu' });
   const sel = h('div.sb-item.sb-sel');
-  const save = h('div.sb-item.sb-save');
+  const save = h('button.sb-item.sb-save', { type: 'button', title: 'Historia wersji projektu', on: { click: () => openHistoryDialog() } });
   el.replaceChildren(left, h('div.sb-sep'), engine, h('div.sb-sep'), sel, h('div.sb-spacer'), save);
   engine.replaceChildren(h('i.sb-dot', { class: transport.hasEngine ? 'ok' : 'warn' }), transport.hasEngine ? 'Podgląd GPU' : 'Podgląd: moduł w budowie');
   const upd = () => {

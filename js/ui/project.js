@@ -211,7 +211,7 @@ export async function autosaveNow() {
 }
 const autosaveSoon = debounce(autosaveNow, 1200);
 
-async function relinkFromCache(project) {
+export async function relinkFromCache(project) {
   let missing = 0;
   for (const m of project.media) {
     if (mediaRegistry.get(m.id)) continue;
@@ -273,6 +273,7 @@ export async function duplicateProjectById(id) {
 /** Usuwa projekt z biblioteki i pliki mediów, których nie używa już żaden inny projekt. */
 export async function deleteProjectById(id) {
   await idb('projects', 'readwrite', s => s.delete(id));
+  (await tryImport('./history.js'))?.deleteHistory?.(id);
   const rest = await listProjects();
   const used = new Set(rest.flatMap(r => r.project.media.map(m => m.id)));
   if (id !== store.project.id) for (const m of store.project.media) used.add(m.id);
@@ -287,6 +288,10 @@ export async function deleteProjectById(id) {
 
 export async function initPersistence() {
   bus.on('project:changed', ({ reason }) => { if (reason !== 'live') autosaveSoon(); });
+  // zapis od razu przy chowaniu/zamykaniu okna – nie czekamy na debounce
+  const flush = () => { autosaveNow(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  addEventListener('pagehide', flush);
   bus.on('media:added', ({ media }) => cacheFile(media));
   // migracja z wersji 0.1 (jeden autozapis w kv) do biblioteki projektów
   try {
