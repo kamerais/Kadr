@@ -17,6 +17,7 @@ import { PAGES, pageById, buildPageBar } from './pages.js';
 import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
+import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -42,6 +43,7 @@ export async function initUI({ caps = {} } = {}) {
   buildTopbar(document.getElementById('topbar'), caps);
   buildLeftPanel(document.getElementById('left-panel'));
   buildPageBar(document.getElementById('pagebar'), { onSwitch: switchPage, getPage: curPage, onExport: openExport });
+  initProxyUI();
   buildViewer();
   initGizmo();
   initTranscodeCheck();
@@ -226,7 +228,7 @@ function buildViewer() {
     zoomLabel.textContent = Math.round(s * 100 * (devicePixelRatio || 1)) + '%';
   };
   const zoomLabel = h('span.viewer-zoom');
-  stage.append(zoomLabel);
+  stage.append(zoomLabel, proxyViewerBadge());
   new ResizeObserver(fit).observe(stage);
   const updEmpty = () => { emptyEl.hidden = store.project.tracks.some(t => t.clips.length); };
   bus.on('project:changed', rafBatch(() => { fit(); updEmpty(); }));
@@ -253,7 +255,7 @@ function buildTransport(el) {
       playB,
       iconButton('frameFwd', () => transport.step(1), { title: 'Klatka naprzód (→)' }),
       iconButton('toEnd', () => transport.toEnd(), { title: 'Na koniec (End)' })),
-    h('div.tr-right', meter, loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
+    h('div.tr-right', meter, proxyToggle(), loopB, safeB, iconButton('fit', () => timeline.zoomToFit(), { title: 'Dopasuj oś czasu (Shift+Z)' })));
   const upd = () => {
     tc.textContent = timecode(store.playhead, fps());
     dur.textContent = '/ ' + timecode(projectDuration(store.project), fps());

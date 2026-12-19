@@ -8,6 +8,7 @@ import { button, segmented, contextMenu, confirmDialog, toast } from './widgets.
 import { getPoster, forgetThumbs } from './thumbs.js';
 import { dragState } from './timeline.js';
 import * as E from './edit.js';
+import { decorateMediaThumb, proxyMenuItems, proxyToolbarButton } from '../proxy/ui.js';
 
 let root, grid, filter = 'all', sig = '';
 const fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,audio/*,image/*', style: { display: 'none' } });
@@ -28,6 +29,7 @@ export function renderMediaPanel(el) {
   grid = h('div.media-grid');
   const head = h('div.panel-toolbar',
     button('Importuj', openImport, { variant: 'primary', icon: 'import', small: true }),
+    proxyToolbarButton(),
     h('div.flex1'),
     segmented({ value: filter, onChange: v => { filter = v; sig = ''; refresh(); }, options: [
       { value: 'all', label: 'Wszystko' }, { value: 'video', icon: 'film', title: 'Wideo' },
@@ -64,6 +66,7 @@ function card(m) {
   thumb.append(...[kindIc, m.kind !== 'image' && h('span.media-dur', shortDur(m.duration)),
     used(m.id) && h('span.media-used', { title: 'Używany na osi czasu' }),
     missing && h('span.media-missing', 'Brak pliku')].filter(Boolean));
+  decorateMediaThumb(m, thumb);
   const el = h('div.media-card', { draggable: !missing, tabindex: 0, title: m.name + (missing ? ' (brak pliku – kliknij, aby wskazać)' : '\nPrzeciągnij na oś czasu lub kliknij dwukrotnie') },
     thumb,
     h('div.media-name', m.name), h('div.media-meta', meta));
@@ -83,6 +86,7 @@ function card(m) {
     contextMenu(e.clientX, e.clientY, [
       { label: 'Wstaw w głowicy', icon: 'plus', disabled: missing, onClick: () => E.addMediaClip(m.id, store.playhead) },
       { label: 'Wskaż plik ponownie…', icon: 'link', onClick: () => relink(m) },
+      ...(m.kind === 'video' ? ['-', ...proxyMenuItems(m, missing)] : []),
       '-',
       { label: 'Usuń z biblioteki', icon: 'trash', danger: true, onClick: () => removeMedia(m) },
     ]);
