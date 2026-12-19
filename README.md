@@ -28,6 +28,23 @@ npm ci
 npm start
 ```
 
+### Skrót, który zawsze uruchamia najnowszą wersję (Windows)
+
+Jeśli masz sklonowane repozytorium, możesz startować Kadr prosto z niego – przy każdym uruchomieniu pobierze najnowszy kod.
+
+Wymagane: [Git](https://git-scm.com/download/win) i [Node.js LTS](https://nodejs.org).
+
+1. Sklonuj repozytorium (jeśli jeszcze go nie masz): `git clone https://github.com/kamerais/kadr.git`
+2. W folderze repozytorium kliknij dwukrotnie **`utworz-skrot.cmd`** – na pulpicie pojawi się skrót **„Kadr (najnowszy)”**.
+3. Uruchamiaj Kadr tym skrótem.
+
+Skrót odpala `Kadr.cmd`, który:
+- robi `git pull` (bez internetu albo przy lokalnych zmianach w plikach po prostu startuje obecną wersję),
+- instaluje zależności (`npm ci`) tylko za pierwszym razem i wtedy, gdy zmienił się `package-lock.json`,
+- uruchamia aplikację (Electron) i zamyka okno konsoli.
+
+Pierwsze uruchomienie trwa kilka minut (pobieranie Electrona), kolejne kilka sekund. Projekty są wspólne z zainstalowaną wersją Kadr. Skrót możesz też zrobić ręcznie: prawy klik na `Kadr.cmd` → „Wyślij do” → „Pulpit (utwórz skrót)”.
+
 ## Budowanie instalatora
 
 Na Windows:
