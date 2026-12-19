@@ -2,6 +2,7 @@
 import { store } from '../core/store.js';
 import { activeVideoClips, clipEnd } from '../core/model.js';
 import { compoundOf, subProject, MAX_NEST_DEPTH } from '../core/compound.js';
+import { matteFor } from '../bg/engine.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
 
@@ -100,6 +101,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
     const f = await getExactFrame(clip.mediaId, srcT, { slot: n ? clip.id : '' });
     if (f && !f.static) ctx.closers.push(f);
     if (f && m.kind === 'video') f.opaque = true;
+    if (f && clip.bgRemove?.enabled) f.matte = await matteFor(clip, f, srcT, 'exact');
     return f;
   }
   const f = await getPreviewFrame(clip.mediaId, srcT, {
@@ -107,6 +109,7 @@ async function sourceFor(project, clip, localT, mode, ctx) {
     speed: clip.speed || 1, fps: project.fps,
   });
   if (f && m.kind === 'video') f.opaque = true;
+  if (f && clip.bgRemove?.enabled) { const mt = await matteFor(clip, f, srcT, mode === 'play' ? 'play' : 'seek'); return mt ? { ...f, matte: mt } : f; }
   return f;
 }
 
