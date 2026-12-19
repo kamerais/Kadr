@@ -30,10 +30,16 @@ npm start
 
 ## Budowanie instalatora
 
+Na Windows:
+
 ```
 npm ci
 npm run dist         # wynik w folderze release/
 ```
+
+Na Linuksie (bez Wine): `npx electron-builder --win portable --x64`, potem `makensis build/installer.nsi` (pakiet `nsis`) – instalator trafi do `release/`.
+
+Instalatory budujemy ręcznie, tylko na żądanie – repozytorium nie używa GitHub Actions.
 
 ## Struktura
 

@@ -45,15 +45,7 @@
     },
     "portable": {
       "artifactName": "Kadr-${version}-portable.exe"
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "kamerais",
-        "repo": "kadr",
-        "releaseType": "release"
-      }
-    ]
+    }
   },
   "repository": {
     "type": "git",
