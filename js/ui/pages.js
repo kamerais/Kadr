@@ -77,6 +77,7 @@ function pageActions(id) {
   if (id === 'cut') return [
     act('split', 'Podziel', () => window.__kadrUI?.timeline?.split(), 'Podziel w głowicy (S)'),
     act('ripple', 'Usuń z luką', () => window.__kadrUI?.timeline?.deleteSelection(true), 'Usuń zaznaczone i zamknij lukę (Shift+Delete)'),
+    act('razor', 'Wykryj ujęcia', () => import('../tools/shots.js').then(m => m.openShotDetection()), 'Znajdź cięcia w gotowym nagraniu i podziel klip na ujęcia'),
   ];
   return [];
 }

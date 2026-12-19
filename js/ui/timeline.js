@@ -869,6 +869,7 @@ function onContext(e) {
       c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'crossfade') },
       c.link ? { label: 'Odłącz obraz od dźwięku', icon: 'link', disabled: locked, onClick: () => E.unlinkClips([c.id]) } : null,
       E.canLink(store.project, store.selection) ? { label: 'Połącz obraz z dźwiękiem', icon: 'link', onClick: () => E.linkClips(store.selection) } : null,
+      hit.row.track.kind === 'video' && E.mediaOf(store.project, c)?.kind === 'video' ? { label: 'Wykryj ujęcia i podziel…', icon: 'razor', disabled: locked, onClick: () => import('../tools/shots.js').then(m => m.openShotDetection(c)) } : null,
       E.canExtractAudio(store.project, c.id) ? { label: 'Wyodrębnij dźwięk na ścieżkę audio', icon: 'wave', disabled: locked, onClick: () => E.extractAudio(c.id) } : null,
       c.mediaId && !(hit.row.track.kind === 'video' && c.audio?.detached) ? { label: c.audio?.mute ? 'Włącz dźwięk klipu' : 'Wycisz klip', icon: c.audio?.mute ? 'speaker' : 'speakerOff', onClick: () => store.update(p => { const f = E.trackOf(p, c.id).clips.find(k => k.id === c.id); f.audio.mute = !f.audio.mute; }, 'clip-mute') } : null,
       { label: 'Zmień nazwę', icon: 'edit', onClick: async () => { const n = await promptDialog('Nazwa klipu', 'Nazwa', clipLabel(c)); if (n != null) store.update(p => { E.trackOf(p, c.id).clips.find(k => k.id === c.id).name = n; }, 'clip-rename'); } },
