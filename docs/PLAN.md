@@ -16,6 +16,7 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 ## Zrobione (0.4)
 - Kolor: wektoroskop (i tryb przebieg + wektoroskop) na stronie Kolor; własne LUT-y .cube (3D/1D) z biblioteką, siłą i wbudowanymi lookami LUT.
 - Audio (OPCJONALNE, domyślnie wyłączone): automatyczne ściszanie muzyki pod mową (role ścieżek Mowa/Muzyka, ściszenie, czułość, zejście/powrót, podgląd krzywej) i odszumianie mowy klipu (3 poziomy siły, liczone w tle).
+- Znaczniki: kolory, flaga „rozdział”, panel Znaczniki (Montaż, Cięcie) z nazwą i notatką; rozdziały YouTube ze znaczników (zasady YouTube sprawdzane: 0:00, min. 3, min. 10 s), kopiowanie / .txt i opcja w oknie eksportu (czasy względem zakresu).
 
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).

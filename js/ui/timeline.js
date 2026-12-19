@@ -11,6 +11,7 @@ import { transport } from './transportctl.js';
 import { getStrip, stripFrameAt, onThumbs } from './thumbs.js';
 import { peaksFor, onPeaks, PEAKS_PER_SEC } from './waveforms.js';
 import * as E from './edit.js';
+import { MARKER_COLORS, markerHex, isChapter } from '../export/chapters.js';
 
 export const dragState = { payload: null }; // ustawiane przez bibliotekę mediów przy dragstart: {kind:'media', mediaId}
 
@@ -286,8 +287,9 @@ function draw() {
   // znaczniki – linie
   for (const m of p.markers || []) {
     const x = Math.round(t2x(m.t)) + .5; if (x < -1 || x > W + 1) continue;
-    ctx.strokeStyle = m.id === selectedMarker ? 'rgba(255,200,87,.75)' : 'rgba(255,200,87,.28)';
+    ctx.strokeStyle = markerHex(m); ctx.globalAlpha = m.id === selectedMarker ? .75 : .3;
     ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
   }
   // linia przyciągania
   if (snapLine != null) {
@@ -347,16 +349,17 @@ function drawRuler({ major, minor }, fps) {
   ctx.font = `600 10.5px ${colors.font}`;
   for (const m of store.project.markers || []) {
     const x = Math.round(t2x(m.t)); if (x < -120 || x > W + 4) continue;
-    const on = m.id === selectedMarker;
-    ctx.fillStyle = colors.warn; ctx.globalAlpha = on ? 1 : .85;
+    const on = m.id === selectedMarker, mc = markerHex(m);
+    ctx.fillStyle = mc; ctx.globalAlpha = on ? 1 : .85;
     ctx.beginPath(); ctx.moveTo(x - 5, 15); ctx.lineTo(x + 5, 15); ctx.lineTo(x + 5, 23); ctx.lineTo(x, 28); ctx.lineTo(x - 5, 23); ctx.closePath(); ctx.fill();
+    if (!isChapter(m)) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 3, 18, 6, 2); } // nie-rozdział: kreska w środku
     ctx.globalAlpha = 1;
     if (view.pps > 4 || on) {
       const label = fitText(m.label || '', 110);
       const tw = ctx.measureText(label).width;
-      ctx.fillStyle = on ? 'rgba(255,200,87,.95)' : 'rgba(255,200,87,.16)';
-      roundRect(x + 7, 16, tw + 10, 13, 3); ctx.fill();
-      ctx.fillStyle = on ? '#1a1406' : colors.warn; ctx.fillText(label, x + 12, 23);
+      ctx.fillStyle = mc; ctx.globalAlpha = on ? .95 : .16;
+      roundRect(x + 7, 16, tw + 10, 13, 3); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = on ? '#1a1406' : mc; ctx.fillText(label, x + 12, 23);
     }
   }
 }
@@ -855,6 +858,9 @@ function onContext(e) {
     contextMenu(e.clientX, e.clientY, [
       { label: 'Zmień etykietę', icon: 'edit', onClick: () => editMarker(hit.marker) },
       { label: 'Przejdź do znacznika', icon: 'chevR', onClick: () => transport.seek(hit.marker.t) },
+      { label: isChapter(hit.marker) ? 'Nie traktuj jako rozdział YouTube' : 'Traktuj jako rozdział YouTube', icon: 'check', onClick: () => E.updateMarker(hit.marker.id, { chapter: !isChapter(hit.marker) }) },
+      '-',
+      ...MARKER_COLORS.map(c => ({ label: (hit.marker.color || 'yellow') === c.id ? `${c.label} ✓` : c.label, icon: 'marker', color: c.hex, onClick: () => E.updateMarker(hit.marker.id, { color: c.id }) })),
       '-', { label: 'Usuń znacznik', icon: 'trash', danger: true, onClick: () => E.removeMarker(hit.marker.id) }]);
     return;
   }
