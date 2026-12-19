@@ -726,6 +726,58 @@ void main() {
   vec2 uv = s > 1.0 ? (floor(v_uv / cell) + 0.5) * cell : v_uv;
   outColor = mix(texture(u_from, uv), texture(u_to, uv), smoothstep(0.4, 0.6, p));
 }`, 'Obraz rozpada się na piksele i składa w nowy.'),
+  tr('smigniecie', 'Śmignięcie kamery', `
+void main() {
+  float p = u_progress, e = easeIO(p);
+  float blur = pow(sin(PI * p), 0.8);
+  float j = hash12(gl_FragCoord.xy);
+  vec4 acc = vec4(0.0);
+  for (int i = 0; i < 16; i++) {
+    vec2 uv = v_uv; uv.x += e + (float(i) + j - 8.0) / 16.0 * blur * 0.45;
+    acc += uv.x < 1.0 ? fromC(uv) : toC(uv - vec2(1.0, 0.0));
+  }
+  outColor = acc / 16.0;
+}`, 'Szybki obrót kamery w bok z mocnym rozmyciem ruchu.'),
+  tr('kurtyna', 'Kurtyna', `
+void main() {
+  float e = easeIO(u_progress), o = 0.5 * e;
+  vec2 uv = v_uv;
+  if (uv.x < 0.5) { vec2 s = uv + vec2(o, 0.0); if (s.x < 0.5) { outColor = fromC(s); return; } }
+  else { vec2 s = uv - vec2(o, 0.0); if (s.x >= 0.5) { outColor = fromC(s); return; } }
+  vec4 b = toC(uv);
+  float edge = min(abs(uv.x - (0.5 - o)), abs(uv.x - (0.5 + o)));
+  float sh = 1.0 - 0.45 * (1.0 - e) * exp(-edge * 18.0);
+  outColor = vec4(b.rgb * sh, b.a);
+}`, 'Obraz rozsuwa się na boki od środka i odsłania następny.'),
+  tr('przeciek-swiatla', 'Przeciek światła', `
+void main() {
+  float p = u_progress;
+  vec4 base = mix(fromC(v_uv), toC(v_uv), smoothstep(0.3, 0.7, p));
+  vec2 q = v_uv; q.x *= aspect();
+  float cx = mix(-0.5, aspect() + 0.5, easeIO(p));
+  float d = length(vec2(q.x - cx, (q.y - 0.45) * 1.4));
+  float glow = exp(-d * d * 5.0) * sin(PI * p);
+  vec3 rgb = base.rgb + vec3(1.0, 0.5, 0.18) * glow * 1.3 + vec3(1.0, 0.86, 0.62) * pow(glow, 3.0);
+  float a = max(base.a, min(1.0, glow));
+  outColor = vec4(min(rgb, vec3(a)), a);
+}`, 'Ciepła smuga światła przelatuje przez kadr przy zmianie ujęcia.'),
+  tr('uderzenie', 'Uderzenie zoomu', `
+void main() {
+  float p = u_progress;
+  float j = hash12(gl_FragCoord.xy);
+  bool first = p < 0.5;
+  float k = first ? p * 2.0 : (1.0 - p) * 2.0;
+  float z = 1.0 + 0.7 * k * k;
+  vec4 acc = vec4(0.0);
+  for (int i = 0; i < 12; i++) {
+    float s = z * (1.0 + (float(i) + j) / 12.0 * 0.14 * k);
+    vec2 uv = (v_uv - 0.5) / s + 0.5;
+    acc += first ? fromC(uv) : toC(uv);
+  }
+  vec4 c = acc / 12.0;
+  float flash = smoothstep(0.38, 0.5, p) * smoothstep(0.62, 0.5, p);
+  outColor = vec4(mix(c.rgb, vec3(c.a), flash * 0.45), c.a);
+}`, 'Gwałtowny najazd w obraz, cięcie i odjazd z nowego ujęcia.'),
 ];
 export const TRANSITIONS = Object.fromEntries(TRANSITION_LIST.map(t => [t.type, t]));
 export const DEFAULT_TRANSITION_DURATION = 0.8;

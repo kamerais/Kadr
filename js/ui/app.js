@@ -6,7 +6,7 @@ import { bus } from '../core/bus.js';
 import { projectDuration } from '../core/model.js';
 import { h, timecode, rafBatch, mountExternal, tryImport, clamp } from './util.js';
 import { icon } from './icons.js';
-import { iconButton, button, toast } from './widgets.js';
+import { iconButton, button, toast, modal, contextMenu } from './widgets.js';
 import { transport, ready as transportReady } from './transportctl.js';
 import { initTimeline, timeline } from './timeline.js';
 import { initInspector } from './inspector.js';
@@ -150,7 +150,8 @@ function buildTopbar(el, caps) {
       button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
       button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
-      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' })),
+      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' }),
+      button('Archiwum', e => { const r = e.currentTarget.getBoundingClientRect(); import('../tools/archive.js').then(m => contextMenu(r.left, r.bottom + 4, m.archiveMenuItems())); }, { variant: 'ghost', icon: 'folder', title: 'Zbierz wszystkie pliki projektu do jednego folderu / podłącz przeniesione pliki' })),
     h('div.tb-divider'),
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' })),
     h('div.tb-divider'),

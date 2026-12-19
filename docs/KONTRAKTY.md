@@ -89,6 +89,22 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
+## Moduły 0.4 (narzędzia montażysty)
+### Wykrywanie ujęć – `js/tools/shots.js`
+- `analyzeShots(mediaId, from, to, {onProgress, signal})` – każda klatka źródła w 64×36 (mediabunny `CanvasSink`), krzywa zmian (histogram RGB 512 + siatka jasności 8×6), cache w pamięci.
+- `pickCuts(analiza, czułość 0…1, minShot)` – lokalne maksima ponad średnią+k·odchylenie otoczenia i próg; `applyCuts(clipId, czasy, {split, markers})` – jeden krok cofania, dzieli też połączony dźwięk.
+- `openShotDetection(clip?)` (strona Cięcie, menu klipu), `detectAndSplit(clipId, opts)` (dla reżysera AI).
+### Mikser – `js/audio/mixer.js`, `js/audio/trackmixer.js`
+- Szyna ścieżki: głośność/mute/solo → `track.eq {on, hpf, low, lowFreq, mid, midFreq, midQ, high, highFreq}` → `track.comp {on, threshold, ratio, attack, release, makeup}` → `track.pan` → mierniki. Ten sam graf w podglądzie i eksporcie. Kompresor zawsze w torze (wył. = 1:1), żeby opóźnienie było jednakowe.
+- `mixer.getTrackLevels(trackId) → {l, r, lRms, rRms, gr}`, `trackEqResponse(track, freqs)`, `TRACK_EQ_DEFAULT/TRACK_COMP_DEFAULT`.
+### Dopasowanie koloru – `js/tools/colormatch.js`
+- `matchColor(target, ref) → {color, before, after}`: 3 klatki każdego klipu przez prawdziwy `COLOR_SHADER` (fx/runner), statystyki Lab, przeszukiwanie po współrzędnych (ekspozycja, kontrast, temperatura, odcień, nasycenie, cienie/światła, lift/gain RGB). `openColorMatch(ids?)` (strona Kolor, menu klipu).
+### Podgląd przejść na żywo – `js/fx/livepreview.js`
+- `startTransitionPreview(type) → stop()`: hover w bibliotece/panelu przejść gra przejście w podglądzie programu na cięciu zaznaczonego klipu (albo najbliższym głowicy), z kopii projektu – projekt się nie zmienia.
+### Archiwum projektu – `js/tools/archive.js`
+- `archiveProject({usedOnly})` → folder `<Nazwa> (archiwum)/` z `<Nazwa>.kadr.json` i `media/`; media dostają `archivePath`. File System Access API (`showDirectoryPicker`).
+- `relinkFromFolder({onlyMissing})` – dopasowanie: `archivePath` → nazwa + rozmiar → nazwa; `openArchive()`; pasek „Brakuje N plików” w bibliotece mediów; menu „Archiwum” w pasku górnym.
+
 ## Moduły 0.4 (rytm, głośność, warstwy, zagnieżdżenia, usuwanie tła, skróty)
 ### Rytm muzyki – `js/audio/beats.js` (czyste funkcje), `js/audio/beatsui.js` (okno)
 - `detectBeats(AudioBuffer|Float32Array[], sr, {from,to}) → {bpm, confidence, beats:[{t (s źródła), strength, bar 0–3}]}`; `pickBeats`, `rescaleBeats(res, 2|0.5)`.
