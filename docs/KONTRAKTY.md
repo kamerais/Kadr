@@ -99,6 +99,21 @@ Teksty interfejsu po polsku.
 - Prędkość stała `clip.speed` albo rampa: `clip.keyframes.speed [{t,v,ease}]`. Czas źródła ZAWSZE przez `sourceTimeAt(clip, localT)` (= in + ∫ prędkość), chwilowa prędkość `speedAt`, odwrotność `localTimeForSource`, `hasSpeedRamp` (`js/core/model.js`). Mikser: automatyka `playbackRate` (setValueCurveAtTime). Połączony dźwięk dostaje tę samą prędkość/rampę.
 - `clip.stabilize = {enabled, strength 0..1, zoom:'auto'|number, data:{mediaId, t0, fps, n, tx[], ty[], ta[]}}` – surowa skumulowana trajektoria (ułamki kadru źródła, rad); wygładzanie i korekta liczone w `stabilizationAt(clip, localT)`, stosowane w `Compositor.placement` (podgląd i eksport).
 - Sekcje „Prędkość” i „Stabilizacja”: `renderTimeSections(el, clip, {stabilize})` (zakładka Obraz; dla klipów audio – zakładka Audio).
+## Moduły 0.4 (narzędzia montażysty)
+### Wykrywanie ujęć – `js/tools/shots.js`
+- `analyzeShots(mediaId, from, to, {onProgress, signal})` – każda klatka źródła w 64×36 (mediabunny `CanvasSink`), krzywa zmian (histogram RGB 512 + siatka jasności 8×6), cache w pamięci.
+- `pickCuts(analiza, czułość 0…1, minShot)` – lokalne maksima ponad średnią+k·odchylenie otoczenia i próg; `applyCuts(clipId, czasy, {split, markers})` – jeden krok cofania, dzieli też połączony dźwięk.
+- `openShotDetection(clip?)` (strona Cięcie, menu klipu), `detectAndSplit(clipId, opts)` (dla reżysera AI).
+### Mikser – `js/audio/mixer.js`, `js/audio/trackmixer.js`
+- Szyna ścieżki: głośność/mute/solo → `track.eq {on, hpf, low, lowFreq, mid, midFreq, midQ, high, highFreq}` → `track.comp {on, threshold, ratio, attack, release, makeup}` → `track.pan` → mierniki. Ten sam graf w podglądzie i eksporcie. Kompresor zawsze w torze (wył. = 1:1), żeby opóźnienie było jednakowe.
+- `mixer.getTrackLevels(trackId) → {l, r, lRms, rRms, gr}`, `trackEqResponse(track, freqs)`, `TRACK_EQ_DEFAULT/TRACK_COMP_DEFAULT`.
+### Dopasowanie koloru – `js/tools/colormatch.js`
+- `matchColor(target, ref) → {color, before, after}`: 3 klatki każdego klipu przez prawdziwy `COLOR_SHADER` (fx/runner), statystyki Lab, przeszukiwanie po współrzędnych (ekspozycja, kontrast, temperatura, odcień, nasycenie, cienie/światła, lift/gain RGB). `openColorMatch(ids?)` (strona Kolor, menu klipu).
+### Podgląd przejść na żywo – `js/fx/livepreview.js`
+- `startTransitionPreview(type) → stop()`: hover w bibliotece/panelu przejść gra przejście w podglądzie programu na cięciu zaznaczonego klipu (albo najbliższym głowicy), z kopii projektu – projekt się nie zmienia.
+### Archiwum projektu – `js/tools/archive.js`
+- `archiveProject({usedOnly})` → folder `<Nazwa> (archiwum)/` z `<Nazwa>.kadr.json` i `media/`; media dostają `archivePath`. File System Access API (`showDirectoryPicker`).
+- `relinkFromFolder({onlyMissing})` – dopasowanie: `archivePath` → nazwa + rozmiar → nazwa; `openArchive()`; pasek „Brakuje N plików” w bibliotece mediów; menu „Archiwum” w pasku górnym.
 
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).

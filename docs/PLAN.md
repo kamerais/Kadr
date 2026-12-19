@@ -13,7 +13,17 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Proxy: lżejsze kopie ciężkich plików (540p/720p/1080p) do płynnego podglądu, eksport zawsze z oryginałów.
 - Historia wersji: automatyczne migawki co kilka minut, wersje z nazwą, przywracanie (cofalne) i otwieranie wersji jako kopii.
 
+## Zrobione (0.4 – szablony profili)
+- Profil ze zdjęciami (układ w stylu Instagrama): awatar z pierścieniem, nick ze znaczkiem, liczniki postów/obserwujących, opis, siatka 9 własnych zdjęć, animowane kliknięcie „Obserwuj” i najazd na najnowsze zdjęcie z serduszkiem; motyw jasny/ciemny.
+- Karta streamera (styl Twitch i styl Kick): awatar, nick, plakietka „NA ŻYWO”, tytuł, kategoria, widzowie, rosnąca liczba obserwujących i wyskakujące „+1 … obserwuje”.
+- Bez logo i nazw platform; zdjęcia i liczby podaje użytkownik (import z profilu nie jest możliwy bez logowania i łamałby regulamin serwisów).
+
 ## Zrobione (0.4)
+- Wykrywanie ujęć w gotowym nagraniu i podział klipu na ujęcia (czułość na żywo, znaczniki).
+- Mikser: panorama, EQ 4-pasmowy z krzywą i kompresor na ścieżkę, mierniki stereo (szczyt, RMS, przester, redukcja), presety kanału.
+- Dopasowanie koloru ujęcia do innego jednym kliknięciem.
+- Podgląd przejść na żywo w podglądzie programu + 4 nowe przejścia.
+- Archiwum projektu (zebranie plików do folderu) i ponowne łączenie przeniesionych plików.
 - Klucze animacji: pozycja, skala, obrót, krycie (Obraz) oraz głośność i panorama (Audio) z ◆ w głowicy; na osi czasu klucze zaznaczonego klipu można przeciągać, zmieniać im dojście (liniowo, łagodnie, rozpędzanie, hamowanie, skok) i usuwać; żółta linia głośności na klipach z kluczami.
 - Kolor: wektoroskop (i tryb przebieg + wektoroskop) na stronie Kolor; własne LUT-y .cube (3D/1D) z biblioteką, siłą i wbudowanymi lookami LUT.
 - Audio (OPCJONALNE, domyślnie wyłączone): automatyczne ściszanie muzyki pod mową (role ścieżek Mowa/Muzyka, ściszenie, czułość, zejście/powrót, podgląd krzywej) i odszumianie mowy klipu (3 poziomy siły, liczone w tle).

@@ -354,9 +354,13 @@ function lookTile(lookId, label, active, onClick) {
   return tile;
 }
 function hoverAnim(el, cv, kind, id) {
-  let stop = null;
-  el.addEventListener('pointerenter', () => { stop = animateThumb(cv, kind, id); });
-  el.addEventListener('pointerleave', () => { stop?.(); stop = null; });
+  let stop = null, live = null;
+  el.addEventListener('pointerenter', () => {
+    stop = animateThumb(cv, kind, id);
+    // przejścia: odtwórz je też w podglądzie programu na prawdziwym materiale (cięcie zaznaczonego klipu / przy głowicy)
+    if (kind === 'transition') import('./livepreview.js').then(m => { if (stop) live = m.startTransitionPreview(id); });
+  });
+  el.addEventListener('pointerleave', () => { stop?.(); stop = null; live?.(); live = null; });
 }
 
 // ------------------------------------------------------------------ panel Efekty

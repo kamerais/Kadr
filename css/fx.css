@@ -174,3 +174,7 @@
 .kfx-lut-status:empty { display: none; }
 .kfx-lut-status.err { color: var(--warn, #ff7a45); }
 .kfx-disabled { opacity: .4; pointer-events: none; }
+/* podgląd przejścia na żywo w podglądzie programu (js/fx/livepreview.js) */
+.kfx-live-wrap { position: absolute; z-index: 3; pointer-events: none; }
+.kfx-live { display: block; width: 100%; height: 100%; }
+.kfx-live-badge { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 6px; background: rgba(15,16,19,.82); border: 1px solid rgba(255,122,69,.6); color: var(--text-0); font-size: 11.5px; font-weight: 600; }
