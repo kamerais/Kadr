@@ -2,7 +2,7 @@
 // Przerysowanie zbierane przez requestAnimationFrame (rafBatch), więc zdarzenia z odtwarzania są tanie.
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { clipEnd, projectDuration, sourceTimeAt, speedAt, hasSpeedRamp } from '../core/model.js';
+import { clipEnd, projectDuration, sourceTimeAt, speedAt, hasSpeedRamp, valueAt } from '../core/model.js';
 import { importFiles } from '../core/media.js';
 import { h, clamp, rafBatch, timecode, tcBase } from './util.js';
 import { icon } from './icons.js';
@@ -460,6 +460,7 @@ function drawClip(c, r, x0, x1, selected) {
   const label = fitText(clipLabel(c), avail);
   if (label) { ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillText(label, tx, y + 9); }
   // keyframe'y zaznaczonego klipu
+  drawGainLine(c, x0, y, hh);
   if (selected) drawKeyframes(c, x0, y, hh);
   ctx.restore();
   // obrys
@@ -517,6 +518,18 @@ function drawWave(c, x0, cx0, cx1, y, hh, color, alpha) {
   ctx.globalAlpha /= alpha;
 }
 
+/** Linia głośności (klucze audio.gainDb) na klipie – jak „gumka” w innych edytorach. */
+function drawGainLine(c, x0, y, hh) {
+  const kf = c.keyframes?.['audio.gainDb'];
+  if (!kf?.length || hh < 14) return;
+  const yOf = db => y + 3 + (1 - (Math.max(-60, Math.min(12, db)) + 60) / 72) * (hh - 6);
+  const w = c.duration * view.pps, step = Math.max(2, 3);
+  ctx.strokeStyle = 'rgba(255,214,102,.95)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let px = 0; px <= w; px += step) { const v = valueAt(c, 'audio.gainDb', px / view.pps); px ? ctx.lineTo(x0 + px, yOf(v)) : ctx.moveTo(x0, yOf(v)); }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,214,102,1)';
+  for (const f of kf) { ctx.beginPath(); ctx.arc(x0 + f.t * view.pps, yOf(f.v), 2.5, 0, Math.PI * 2); ctx.fill(); }
+}
 function drawKeyframes(c, x0, y, hh) {
   const times = new Set();
   for (const arr of Object.values(c.keyframes || {})) for (const f of arr) times.add(Math.round(f.t * 1000) / 1000);
@@ -526,7 +539,7 @@ function drawKeyframes(c, x0, y, hh) {
   ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(x0, ky - 6, c.duration * view.pps, 12);
   for (const t of times) {
     const x = x0 + t * view.pps;
-    const on = Math.abs(t - local) < 0.5 / (store.project.fps || 30);
+    const on = Math.abs(t - local) < 0.5 / (store.project.fps || 30) || (kfDrag && kfDrag.clipId === c.id && Math.abs(t - kfDrag.cur) < 1e-3);
     ctx.fillStyle = on ? colors.accent : '#fff';
     ctx.beginPath(); ctx.moveTo(x, ky - 5); ctx.lineTo(x + 5, ky); ctx.lineTo(x, ky + 5); ctx.lineTo(x - 5, ky); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1; ctx.stroke();
@@ -565,12 +578,55 @@ function hitTest(x, y) {
     const c = r.track.clips[i];
     const x0 = t2x(c.start), x1 = t2x(clipEnd(c));
     if (x >= x0 - 2 && x <= x1 + 2) {
+      if (store.selection.includes(c.id)) {
+        const ky = r.y + 2 + r.h - 5 - 7;
+        if (Math.abs(y - ky) <= 7) for (const t of kfTimes(c)) if (Math.abs(x - (x0 + t * view.pps)) <= 6) return { area: 'clip', clip: c, row: r, edge: null, kfT: t };
+      }
       const ew = Math.min(EDGE_PX, (x1 - x0) / 3);
       const edge = x - x0 <= ew ? 'l' : x1 - x <= ew ? 'r' : null;
       return { area: 'clip', clip: c, row: r, edge };
     }
   }
   return { area: 'track', row: r, t: x2t(x) };
+}
+
+// ---------------- klucze animacji na osi ----------------
+let kfDrag = null; // {clipId, t0, cur, x0, moved}
+function kfTimes(c) {
+  const set = new Set();
+  for (const arr of Object.values(c.keyframes || {})) for (const f of arr) set.add(Math.round(f.t * 1000) / 1000);
+  return [...set];
+}
+const kfSame = (a, b) => Math.abs(a - b) < 1.5e-3;
+/** Przesuwa wszystkie klucze klipu z czasu `from` na `to` (wszystkie właściwości naraz). */
+function moveKeysAt(c, from, to) {
+  for (const k of Object.keys(c.keyframes || {})) {
+    const arr = c.keyframes[k];
+    const moving = arr.filter(f => kfSame(f.t, from));
+    if (!moving.length) continue;
+    const rest = arr.filter(f => !kfSame(f.t, from) && !kfSame(f.t, to));
+    c.keyframes[k] = [...rest, ...moving.map(f => ({ ...f, t: to }))].sort((a, b) => a.t - b.t);
+  }
+}
+const EASE_LABELS = [['linear', 'Liniowo'], ['easeInOut', 'Łagodnie (wejście i wyjście)'], ['easeIn', 'Rozpędzanie'], ['easeOut', 'Hamowanie'], ['hold', 'Skok (bez przejścia)']];
+function keyMenu(cx, cy, c, t) {
+  const id = c.id;
+  const cur = Object.values(c.keyframes || {}).flat().find(f => kfSame(f.t, t))?.ease || 'linear';
+  const setEase = ease => store.update(p => { const cc = E.trackOf(p, id)?.clips.find(x => x.id === id); for (const arr of Object.values(cc?.keyframes || {})) for (const f of arr) if (kfSame(f.t, t)) f.ease = ease; }, 'keyframe');
+  contextMenu(cx, cy, [
+    { label: 'Przejdź do klucza', icon: 'chevR', onClick: () => transport.seek(c.start + t) },
+    '-',
+    ...EASE_LABELS.map(([v, l]) => ({ label: (cur === v ? '✓ ' : '') + 'Dojście: ' + l, icon: 'diamond', onClick: () => setEase(v) })),
+    '-',
+    { label: 'Usuń klucze w tym miejscu', icon: 'trash', danger: true, onClick: () => store.update(p => {
+      const cc = E.trackOf(p, id)?.clips.find(x => x.id === id); if (!cc) return;
+      for (const k of Object.keys(cc.keyframes || {})) {
+        const v = valueAt(cc, k, t);
+        cc.keyframes[k] = cc.keyframes[k].filter(f => !kfSame(f.t, t));
+        if (!cc.keyframes[k].length) { delete cc.keyframes[k]; const parts = k.split('.'); let o = cc; for (const q of parts.slice(0, -1)) o = o[q] ||= {}; o[parts.at(-1)] = v; }
+      }
+    }, 'keyframe') },
+  ]);
 }
 
 function snapTargets(excludeIds) {
@@ -613,6 +669,12 @@ function onDown(e) {
       if (drag.wasPlaying) transport.pause();
       scrubTo(x, e.shiftKey);
     }
+    schedule(); return;
+  }
+  if (hit.area === 'clip' && hit.kfT != null && view.tool !== 'razor') {
+    if (hit.row.track.locked) { transport.seek(hit.clip.start + hit.kfT); drag = null; return; }
+    kfDrag = { clipId: hit.clip.id, t0: hit.kfT, cur: hit.kfT };
+    drag = { type: 'kf', x0: x, moved: false, clip: hit.clip };
     schedule(); return;
   }
   if (hit.area === 'clip') {
@@ -685,6 +747,18 @@ function onMove(e) {
       const s = bestSnap([t], snapTargets()); snapLine = s ? s.t : null; if (s) t = s.t;
       store.live(p => { const m = p.markers.find(m => m.id === drag.id); if (m) m.t = qf(t); });
       break;
+    }
+    case 'kf': {
+      if (Math.abs(x - drag.x0) < 3 && !drag.moved) return;
+      const c0 = store.findClip(kfDrag.clipId)?.clip; if (!c0) return;
+      if (!drag.moved) { drag.moved = true; store.beginGesture(); }
+      let t = clamp(kfDrag.t0 + (x - drag.x0) / view.pps, 0, c0.duration);
+      if (!e.shiftKey) { const s2 = bestSnap([c0.start + t], [store.playhead]); if (s2) t = s2.t - c0.start; }
+      t = Math.round(qf(c0.start + t) * 1000) / 1000 - c0.start; t = Math.round(clamp(t, 0, c0.duration) * 1000) / 1000;
+      if (kfSame(t, kfDrag.cur)) return;
+      const from = kfDrag.cur; kfDrag.cur = t;
+      store.live(p => { const c = E.trackOf(p, kfDrag.clipId)?.clips.find(x => x.id === kfDrag.clipId); if (c) moveKeysAt(c, from, t); });
+      schedule(); break;
     }
     case 'marquee': {
       drag.x1 = x; drag.y1 = y;
@@ -808,6 +882,11 @@ function onUp(e) {
     } else if (d.click) store.select(d.group);
   }
   if (d.type === 'trim' && d.started) endGesture();
+  if (d.type === 'kf') {
+    if (d.moved) endGesture();
+    else { if (!store.selection.includes(d.clip.id)) store.select([d.clip.id]); transport.seek(d.clip.start + kfDrag.t0); }
+    kfDrag = null;
+  }
   if (d.type === 'marker' && d.moved) { store.live(p => p.markers.sort((a, b) => a.t - b.t)); endGesture(); }
   if (d.type === 'marker' && !d.moved) transport.seek(d.t0);
   const { x, y } = local(e); updateHover(x, y);
@@ -818,7 +897,8 @@ function endGesture() { store.commitGesture(); bus.emit('project:changed', { rea
 export function cancelDrag() {
   if (!drag) return false;
   const started = drag.started || drag.moved;
-  const isGesture = ['move', 'trim', 'marker'].includes(drag.type);
+  const isGesture = ['move', 'trim', 'marker', 'kf'].includes(drag.type);
+  kfDrag = null;
   drag = null; snapLine = null; canvas.classList.remove('grabbing');
   if (started && isGesture) { store.commitGesture(); store.undo(); store.redoStack.pop(); }
   schedule(); return true;
@@ -830,6 +910,7 @@ function updateHover(x, y) {
   let cur = 'default';
   if (view.tool === 'razor' && hit.area === 'clip') cur = 'crosshair';
   else if (nh?.edge && !hit.row.track.locked) cur = 'ew-resize';
+  else if (hit.area === 'clip' && hit.kfT != null) cur = 'ew-resize';
   else if (hit.area === 'clip') cur = hit.row.track.locked ? 'not-allowed' : 'grab';
   else if (hit.area === 'ruler') cur = hit.marker ? 'pointer' : 'text';
   canvas.style.cursor = cur;
@@ -867,6 +948,7 @@ function onContext(e) {
       '-', { label: 'Usuń znacznik', icon: 'trash', danger: true, onClick: () => E.removeMarker(hit.marker.id) }]);
     return;
   }
+  if (hit.area === 'clip' && hit.kfT != null) { keyMenu(e.clientX, e.clientY, hit.clip, hit.kfT); return; }
   if (hit.area === 'clip') {
     const c = hit.clip;
     if (!store.selection.includes(c.id)) store.select(e.altKey ? [c.id] : E.withLinked(store.project, [c.id]));

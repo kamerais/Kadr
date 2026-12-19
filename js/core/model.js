@@ -52,7 +52,7 @@ export function projectDuration(p) {
   let d = 0; for (const t of p.tracks) for (const c of t.clips) d = Math.max(d, clipEnd(c)); return d;
 }
 // Wartość parametru z uwzględnieniem keyframe'ów. path np. 'transform.scale'.
-const EASE = { linear: x => x, easeIn: x => x * x, easeOut: x => 1 - (1 - x) * (1 - x), easeInOut: x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2 };
+export const EASE = { linear: x => x, hold: () => 0, easeIn: x => x * x, easeOut: x => 1 - (1 - x) * (1 - x), easeInOut: x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2 };
 export function valueAt(clip, path, localT) {
   const kf = clip.keyframes?.[path];
   if (!kf || !kf.length) return path.split('.').reduce((o, k) => o?.[k], clip);

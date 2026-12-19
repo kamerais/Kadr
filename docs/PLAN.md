@@ -14,6 +14,7 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Historia wersji: automatyczne migawki co kilka minut, wersje z nazwą, przywracanie (cofalne) i otwieranie wersji jako kopii.
 
 ## Zrobione (0.4)
+- Klucze animacji: pozycja, skala, obrót, krycie (Obraz) oraz głośność i panorama (Audio) z ◆ w głowicy; na osi czasu klucze zaznaczonego klipu można przeciągać, zmieniać im dojście (liniowo, łagodnie, rozpędzanie, hamowanie, skok) i usuwać; żółta linia głośności na klipach z kluczami.
 - Kolor: wektoroskop (i tryb przebieg + wektoroskop) na stronie Kolor; własne LUT-y .cube (3D/1D) z biblioteką, siłą i wbudowanymi lookami LUT.
 - Audio (OPCJONALNE, domyślnie wyłączone): automatyczne ściszanie muzyki pod mową (role ścieżek Mowa/Muzyka, ściszenie, czułość, zejście/powrót, podgląd krzywej) i odszumianie mowy klipu (3 poziomy siły, liczone w tle).
 - Prędkość klipu (0,1×–8×, zmiana długości lub zachowanie), płynne rampy prędkości (klucze `speed`, gotowe rampy, połączony dźwięk razem z obrazem) i stabilizacja drgań kamery (analiza ruchu, wygładzenie, auto-przybliżenie).

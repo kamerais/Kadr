@@ -108,3 +108,7 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 - Znacznik: `{id, t, label, note, color:'yellow'|'red'|'green'|'blue'|'purple'|'pink', chapter:true}` (brak `chapter` = rozdział, brak `color` = żółty); `E.updateMarker(id, patch)`.
 - `buildChapters(markers, {from, to, autoIntro}) → {chapters, text, problems:[{level:'error'|'info', text}], ok}` – czyste funkcje; czasy względem `from` (rozdział trwający w `from` zaczyna się od 0:00), zasady YouTube: 0:00, ≥3 rozdziały, każdy ≥10 s.
 - Panel `markers` w lewym panelu (Montaż, Cięcie); okno eksportu: opcja „Rozdziały YouTube ze znaczników” (domyślnie przy poziomym presecie YouTube), po eksporcie zapis `<nazwa> - rozdzialy.txt` + schowek. localStorage `kadr.chapters.intro`.
+
+### Klucze animacji (0.4)
+- Ścieżki kluczy: `transform.x|y|scale|rotation|opacity`, `audio.gainDb`, `audio.pan`, `speed`. `ease` klucza opisuje dojście DO niego od poprzedniego (`hold` = skok na końcu odcinka). `EASE` eksportowane z `js/core/model.js`.
+- Oś czasu: klucze zaznaczonego klipu na pasku u dołu klipu – przeciąganie przesuwa wszystkie klucze w tym czasie (przyciąganie do głowicy, Shift = bez), prawy klik = menu dojścia / usuwanie (usunięcie ostatniego klucza zostawia wartość stałą).

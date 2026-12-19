@@ -196,3 +196,15 @@ select.kx-input { cursor: pointer; }
 .kx-chap-probs li.error { color: #ffb0bd; }
 .kx-chap-probs li + li { margin-top: 2px; }
 .kx-chap-warn { color: var(--warn); }
+
+/* klucze animacji głośności / panoramy */
+.ka-row.ka-kfrow { grid-template-columns: 82px 1fr 64px auto; }
+.ka-kf { display: inline-flex; gap: 1px; }
+.ka-kfbtn { width: 18px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 12px; line-height: 20px; }
+.ka-kfbtn:hover:not(:disabled) { background: var(--bg-3); color: var(--text-0); }
+.ka-kfbtn:disabled { opacity: .3; cursor: default; }
+.ka-kfbtn.dia { font-size: 11px; }
+.ka-kfbtn.dia.has { color: var(--text-0); }
+.ka-kfbtn.dia.on { color: var(--accent); }
+.ka-kfrow.animated .ka-label { color: var(--accent); }
+.ka-hint { margin: 2px 0 0; font-size: 11px; color: var(--text-2); line-height: 1.4; }
