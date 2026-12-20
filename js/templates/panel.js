@@ -232,7 +232,9 @@ export function renderTemplatePanel(el, clip) {
         const inp = textHandlers(h('input', { id, class: 'kt-input', type: 'text', value: v ?? '', autocomplete: 'off' }));
         inp.setAttribute('list', listId);
         const info = h('div', { class: 'kt-hint' });
-        control = h('div', {}, inp, list, info);
+        const online = h('div', { class: 'kt-online', hidden: true });
+        const onBtn = h('button', { class: 'kt-btn', type: 'button', hidden: true, title: 'Szukaj w OpenStreetMap (wymaga internetu)' }, 'Szukaj w internecie');
+        control = h('div', {}, inp, list, info, onBtn, online);
         import('../map/geo.js').then(G => {
           const show = () => {
             const r = G.resolvePlace(inp.value);
@@ -240,10 +242,23 @@ export function renderTemplatePanel(el, clip) {
               : r ? `${r.lat.toFixed(2).replace('.', ',')}°, ${r.lon.toFixed(2).replace('.', ',')}°${r.country ? ' · ' + r.country : ''}${r.approx ? ' · środek państwa' : ''}`
               : (G.geoReady() ? 'Nie znaleziono – spróbuj nazwy oryginalnej (np. „Lisboa”) albo wpisz współrzędne.' : 'Wczytywanie bazy miejsc…');
           };
-          const suggest = () => { list.replaceChildren(...G.suggestPlaces(inp.value).map(o => h('option', { value: o.value }, o.label))); show(); };
+          const suggest = () => { list.replaceChildren(...G.suggestPlaces(inp.value).map(o => h('option', { value: o.value }, o.label))); show(); online.hidden = true; };
+          const show0 = show;
+          const showAll = () => { show0(); onBtn.hidden = !(inp.value.trim() && G.geoReady() && !G.resolvePlace(inp.value)); };
+          inp.addEventListener('input', showAll);
+          onBtn.addEventListener('click', async () => {
+            onBtn.disabled = true; onBtn.textContent = 'Szukanie…';
+            try {
+              const res = await G.searchOnline(G.placeLabel(inp.value));
+              online.hidden = false;
+              online.replaceChildren(...(res.length ? res.map(o => h('button', { class: 'kt-online-item', type: 'button', onclick: () => { inp.value = o.value; set(pd.key, o.value); } }, o.label))
+                : [h('div', { class: 'kt-hint' }, 'Nic nie znaleziono.')]), h('div', { class: 'kt-hint' }, 'Wyniki: © współtwórcy OpenStreetMap (Nominatim)'));
+            } catch (e) { online.hidden = false; online.replaceChildren(h('div', { class: 'kt-hint' }, 'Wyszukiwanie niedostępne (brak internetu?) – wpisz współrzędne, np. 47.56, 13.65.')); }
+            onBtn.disabled = false; onBtn.textContent = 'Szukaj w internecie';
+          });
           inp.addEventListener('input', suggest);
-          G.loadGeo().then(show, () => { info.textContent = 'Nie udało się wczytać bazy miejsc.'; });
-          show();
+          G.loadGeo().then(showAll, () => { info.textContent = 'Nie udało się wczytać bazy miejsc.'; });
+          showAll();
         });
         break;
       }

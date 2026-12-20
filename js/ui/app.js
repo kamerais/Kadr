@@ -18,6 +18,7 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
+import { toolsButton, initTools } from './tools.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -50,6 +51,7 @@ export async function initUI({ caps = {} } = {}) {
   buildTransport(document.getElementById('transport'));
   initInspector(document.getElementById('inspector'));
   initTimeline(document.getElementById('timeline'));
+  initTools();
   buildStatusbar(document.getElementById('statusbar'));
   initShortcuts();
   initFileDrop();
@@ -149,7 +151,8 @@ function buildTopbar(el, caps) {
       button('Nowy', () => openNewProjectDialog(), { variant: 'ghost', icon: 'newDoc', title: 'Nowy projekt' }),
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
       button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
-      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' })),
+      button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' }),
+      toolsButton()),
     h('div.tb-divider'),
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
     h('div.tb-divider'),

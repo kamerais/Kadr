@@ -4,6 +4,7 @@ const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain } = requ
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const { setupYouTube } = require('./youtube.cjs');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -88,6 +89,7 @@ else {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     serveApp();
+    setupYouTube(); // opcjonalna wysyłka na YouTube (własny klient OAuth użytkownika)
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

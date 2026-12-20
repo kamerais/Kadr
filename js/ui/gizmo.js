@@ -58,12 +58,22 @@ function contentRect(c) {
   return r;
 }
 
+/** Prostokąt treści po kadrowaniu (transform.cropL/T/R/B – zob. js/ui/layouts.js). */
+function croppedRect(c) {
+  const r = contentRect(c);
+  const l = tf(c, 'cropL'), t = tf(c, 'cropT'), rr = tf(c, 'cropR'), b = tf(c, 'cropB');
+  if (!(l || t || rr || b)) return r;
+  const { sw, sh } = sourceSize(c);
+  const q = { x0: -sw / 2 + l * sw, y0: -sh / 2 + t * sh, x1: sw / 2 - rr * sw, y1: sh / 2 - b * sh };
+  return { x0: Math.max(r.x0, q.x0), y0: Math.max(r.y0, q.y0), x1: Math.min(r.x1, q.x1), y1: Math.min(r.y1, q.y1) };
+}
+
 /** Geometria klipu w pikselach projektu (środek kadru = 0, y w dół). */
 function geom(c) {
   const { sw, sh } = sourceSize(c), p = store.project;
   const s = tf(c, 'scale'), rot = tf(c, 'rotation') * Math.PI / 180;
   const f = Math.min(p.width / sw, p.height / sh) * s;
-  const r = contentRect(c);
+  const r = croppedRect(c);
   const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
   const cos = Math.cos(rot), sin = Math.sin(rot);
   const T = { x: tf(c, 'x'), y: tf(c, 'y') };

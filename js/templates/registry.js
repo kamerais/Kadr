@@ -54,3 +54,13 @@ export function templateDefaults(id) {
   for (const p of t.params) out[p.key] = Array.isArray(p.default) ? [...p.default] : p.default;
   return out;
 }
+
+/** Dla wtyczek (js/plugins): dodaje szablon do biblioteki (z tym samym opakowaniem co wbudowane). */
+export function registerTemplate(tpl) {
+  if (!tpl?.id || typeof tpl.draw !== 'function') throw new Error('Szablon musi mieć id i draw()');
+  tpl = { category: 'Wtyczki', defaultDuration: 4, params: [], name: tpl.id, ...tpl };
+  all.push(tpl);
+  TEMPLATES[tpl.id] = wrap(tpl);
+  if (!tpl.hidden && !TEMPLATE_CATEGORIES.includes(tpl.category)) TEMPLATE_CATEGORIES.push(tpl.category);
+  return TEMPLATES[tpl.id];
+}

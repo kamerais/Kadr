@@ -3,7 +3,7 @@
 // Mapa wektorowa z Natural Earth (domena publiczna), rysowana lokalnie – bez kafelków, serwera i klucza API.
 import { clamp, lerp, seg, ease, spring, rgba, mixColor, unit, isVertical, roundRect, font, drawPin, ripple } from './anim.js';
 import { bus } from '../core/bus.js';
-import { loadGeo, onGeoReady, geoReady, worldData, resolvePlace, countryAt, citiesIn, distanceKm, mercX, mercY, unmercY, SCALE } from '../map/geo.js';
+import { loadGeo, onGeoReady, geoReady, placeLabel, worldData, resolvePlace, countryAt, citiesIn, distanceKm, mercX, mercY, unmercY, SCALE } from '../map/geo.js';
 
 const STYLES = {
   papier: { label: 'Papier (vintage)', ocean: '#bcd5d1', ocean2: '#a9c7c3', land: '#f2e7cd', hl: '#ead39f', border: '#c3ad86', coast: '#9fb9b4', grid: 'rgba(90,70,40,.10)', text: '#3b2f22', pill: '#fffaf0', city: '#7d6a50', line: '#c2462e', vignette: 'rgba(80,50,20,.35)', glow: 0 },
@@ -20,7 +20,7 @@ function buildRoute(p) {
   const key = names.join('|') + '|' + p.vehicle + '|' + (geoReady() ? 1 : 0);
   if (routeCache.has(key)) return routeCache.get(key);
   const pts = [], missing = [];
-  for (const n of names) { const r = resolvePlace(n); if (r) pts.push(r); else missing.push(n); }
+  for (const n of names) { const r = resolvePlace(n); if (r) pts.push({ ...r, label: placeLabel(r.label) }); else missing.push(placeLabel(n)); }
   let route = null;
   if (pts.length >= 2) {
     // ciągłe długości geograficzne (trasa przez 180° nie skacze przez całą mapę)

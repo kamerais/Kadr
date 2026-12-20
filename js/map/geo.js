@@ -38,6 +38,7 @@ export function loadGeo() {
   return Promise.all([worldP, citiesP, placesP]);
 }
 const countryName = cc => WORLD?.countries.find(c => c.code === cc)?.name || cc;
+const countryPl = en => WORLD?.countries.find(c => c.en === en)?.name || en;
 
 // ───────── Mercator ─────────
 const MAX_LAT = 85.05;
@@ -112,8 +113,11 @@ export const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(
  * @returns {{lat, lon, label, country?, approx?}|null}
  */
 export function resolvePlace(text) {
-  const raw = String(text || '').trim();
+  let raw = String(text || '').trim();
   if (!raw) return null;
+  // „Nazwa @szer,dł” – miejsce znalezione w internecie (współrzędne zapisane przy nazwie)
+  const at = /^(.*?)\s*@\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw);
+  if (at) { const lat = +at[2], lon = +at[3]; if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon, label: at[1].trim() || raw }; }
   const m = /^(-?\d+(?:[.,]\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)\s*°?\s*([EW])?$/i.exec(raw);
   if (m) {
     let lat = parseFloat(m[1].replace(',', '.')), lon = parseFloat(m[3].replace(',', '.'));
@@ -127,10 +131,10 @@ export function resolvePlace(text) {
     let best = null;
     for (const c of CITIES) { // posortowane malejąco wg populacji – pierwsze trafienie jest najważniejsze
       if (c.key !== key && c.keyPl !== key) continue;
-      if (ctry && !fold(c.country).includes(ctry)) continue;
+      if (ctry && !fold(c.country).includes(ctry) && !fold(countryPl(c.country)).includes(ctry)) continue;
       best = c; break;
     }
-    if (best) return { lat: best.lat, lon: best.lon, label: namePart.trim(), country: best.country };
+    if (best) return { lat: best.lat, lon: best.lon, label: namePart.trim(), country: countryPl(best.country) };
   }
   if (PLACES) {
     for (const c of PLACES) {
@@ -159,7 +163,7 @@ export function suggestPlaces(text, limit = 12) {
   const out = [];
   const seen = new Set();
   for (const c of CITIES) {
-    if (c.keyPl.startsWith(key) || c.key.startsWith(key)) { out.push({ value: c.pl, label: `${c.pl}${c.pl !== c.name ? ` (${c.name})` : ''} · ${c.country}` }); seen.add(c.key); if (out.length >= limit) return out; }
+    if (c.keyPl.startsWith(key) || c.key.startsWith(key)) { out.push({ value: c.pl, label: `${c.pl}${c.pl !== c.name ? ` (${c.name})` : ''} · ${countryPl(c.country)}` }); seen.add(c.key); if (out.length >= limit) return out; }
   }
   for (const c of PLACES || []) {
     if (!c.key.startsWith(key) || seen.has(c.key)) continue;
@@ -181,4 +185,27 @@ export function citiesIn(lonMin, latMin, lonMax, latMax, limit = 12) {
     out.push({ ...c, lon }); if (out.length >= limit) break;
   }
   return out;
+}
+
+/** Etykieta miejsca bez dopisanych współrzędnych („Hallstatt @47.56,13.65” → „Hallstatt”). */
+export const placeLabel = text => String(text || '').replace(/\s*@\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/, '').trim();
+
+/**
+ * Wyszukiwanie w internecie – OpenStreetMap Nominatim (© współtwórcy OpenStreetMap, ODbL).
+ * Tylko na wyraźne kliknięcie (zasady Nominatim: bez autouzupełniania, maks. 1 zapytanie/s).
+ * @returns {Promise<{value:string, label:string}[]>}
+ */
+let lastOnline = 0;
+export async function searchOnline(q) {
+  const wait = 1100 - (Date.now() - lastOnline);
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastOnline = Date.now();
+  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=pl&q=${encodeURIComponent(q)}`;
+  const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
+  if (!r.ok) throw new Error('Nominatim: ' + r.status);
+  const list = await r.json();
+  return list.map(x => {
+    const name = (x.name || x.display_name.split(',')[0]).trim();
+    return { value: `${name} @${(+x.lat).toFixed(4)},${(+x.lon).toFixed(4)}`, label: x.display_name };
+  });
 }

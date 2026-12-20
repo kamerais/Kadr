@@ -440,8 +440,9 @@ export function openExportDialog(opts = {}) {
       fill.style.width = '100%'; pct.textContent = '100%';
       phase.textContent = `Gotowe – ${fmtSize(blob.size)} w ${fmtDur(info.seconds)}`;
       eta.textContent = '';
-      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button>`);
+      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button> <button type="button" class="kx-link" data-act="yt">Wyślij na YouTube…</button>`);
       msg.querySelector('[data-act="again"]')?.addEventListener('click', () => download(lastBlob, lastName));
+      msg.querySelector('[data-act="yt"]')?.addEventListener('click', () => import('../youtube/dialog.js').then(m => m.openYouTubeDialog({ blob: lastBlob, fileName: lastName })));
       dlg.dispatchEvent(new CustomEvent('kadr:exported', { detail: { blob }, bubbles: true }));
     } catch (e) {
       if (e?.name === 'AbortError') { showMsg('warn', 'Eksport przerwany.'); prog.hidden = true; }
