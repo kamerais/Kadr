@@ -176,6 +176,27 @@ Teksty interfejsu po polsku.
 - `kadr-desktop.json` w katalogu danych: `gpuDisabled` (tryb zgodności – `app.disableHardwareAcceleration()`), `lang` (menu), `bg`.
 - macOS: menu aplikacji z Edycją (kopiuj/wklej w polach), Cmd+, → Ustawienia; budowanie: `docs/MAC.md`.
 
+## Cache renderu, układy ekranu, mapa podróży, czcionki, YouTube, wtyczki
+### Cache renderu – `js/engine/rcache.js`
+- Ciężkie fragmenty (koszt klatki ≥ 3: warstwy, efekty, szablony, przejścia, LUT) renderowane w tle `renderAt(t, {exact, canvas, cacheWork:true})` do `ImageBitmap` (540/720/1080p), gdy użytkownik nic nie robi; pauza przy odtwarzaniu, eksporcie (`exactBusy()` w render.js) i ukrytym oknie.
+- Podpis fragmentu = hash JSON klipów wideo, które go dotykają (+ rozmiar/fps/jakość) – zmiana klipu unieważnia tylko jego fragment.
+- `renderPreview(t, {playing:true})` najpierw pyta `cachedFrame(t)` → `Compositor.drawImageFull(bmp, W, H)`. Eksport zawsze renderuje od nowa.
+- Zdarzenie `rcache:state`; `coverage()` → pasek na linijce (`addTimelineOverlay(fn)` w timeline.js). localStorage `kadr.rcache.enabled|mb|size`.
+### Kadrowanie i układy – `js/ui/layouts.js`
+- Transform klipu może mieć `cropL, cropT, cropR, cropB` (ułamki źródła), `radius` (px), `borderW` (px), `borderColor` – kompozytor rysuje je osobnym shaderem tylko, gdy są ustawione (reszta obrazu zostaje w miejscu, skala 1 = jak bez kadrowania). Działają klucze animacji `transform.cropL` itd.
+- `applyLayout(id, {gap, radius, border, borderColor, swap})` – układy z `LAYOUTS` (2/3/4 okna, obraz w obrazie) na klipach zaznaczonych albo pod głowicą (jeden na ścieżkę, od górnej). Sekcja inspektora „Kadrowanie i ramka”.
+### Mapa podróży – `js/map/geo.js`, `js/templates/t-map.js`
+- Dane offline w `assets/map/` (Natural Earth – domena publiczna; GeoNames – CC BY 4.0, zob. `assets/map/ZRODLA.md`). `resolvePlace(text)`: miasto (pl/oryginał, „Miasto, Państwo”), państwo, „szer, dł” albo „Nazwa @szer,dł”. `searchOnline(q)` – Nominatim (OSM) tylko na kliknięcie.
+- Szablon może mieć `prepare(params) → Promise` – render.js czeka na nie przed dokładnym renderem (eksport). Typ parametru `place` (pole z podpowiedziami).
+### Czcionki – `js/fonts/*`
+- Katalog `assets/fonts/google-fonts.json`; pobrane rodziny (łaciński + łaciński rozszerzony, wszystkie grubości) w magazynie `kv` (`font:<rodzina>`, indeks `fonts:index`), rejestrowane przez `FontFace` na starcie (`initFonts()`); zdarzenie `fonts:changed`.
+- Każdy widoczny szablon dostaje parametr `fontFamily` (typ `font`); `withFont()` w anim.js podmienia FONT/SERIF w `font()` na czas rysowania klipu.
+### YouTube – `js/youtube/dialog.js`, `electron/youtube.cjs`
+- Zawsze: przygotowanie tytułu/opisu (rozdziały ze znaczników)/tagów/miniatury + otwarcie YouTube Studio. Opcjonalnie (desktop): własny klient OAuth użytkownika (Aplikacja komputerowa), logowanie pętlą zwrotną 127.0.0.1 + PKCE, token odświeżania w safeStorage, wysyłka wznawialna kawałkami 8 MB przez proces główny. `window.kadrDesktop.youtube`.
+### Wtyczki – `js/plugins/*`, `docs/WTYCZKI.md`, `plugins/przyklad-wtyczki.js`
+- Jeden plik JS (moduł ES) w magazynie `kv` (`plugin:<id>`, indeks `plugins:index`), import przez `blob:`; API 1: `registerEffect/Transition/Look/Template`, `addMenuItem`, `store`, `bus`, `renderAt`, `ui`, `settings`. Typy dostają prefiks `<id wtyczki>:`. Zdarzenie `plugins:changed`. Awaria w trakcie ładowania → następny start bez tej wtyczki.
+- Menu „Narzędzia” w pasku górnym (`js/ui/toolsmenu.js`).
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.

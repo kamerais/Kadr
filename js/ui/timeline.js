@@ -35,6 +35,10 @@ let colors = {};
 let stripes = null;
 const schedule = rafBatch(draw);
 
+// Nakładki rysowane na linijce (np. pasek cache renderu): fn(ctx, {t2x, x2t, w, h, rulerH}).
+const overlays = new Set();
+export function addTimelineOverlay(fn) { overlays.add(fn); schedule(); return () => { overlays.delete(fn); schedule(); }; }
+
 // ---------------- API ----------------
 export const timeline = {
   zoomIn: () => zoomAt(view.pps * 1.4, view.w / 2),
@@ -304,6 +308,7 @@ function draw() {
   }
   drawRazorOverlay();
   drawRuler(ticks, fps);
+  for (const fn of overlays) { try { fn(ctx, { t2x, x2t, w: W, h: H, rulerH: RULER_H }); } catch (e) { console.warn('[oś czasu] nakładka', e); } }
   // głowica
   const px = Math.round(t2x(store.playhead)) + .5;
   if (px > -10 && px < W + 10) {

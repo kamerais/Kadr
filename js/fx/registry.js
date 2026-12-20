@@ -941,6 +941,9 @@ void main() {
 ];
 export const TRANSITIONS = Object.fromEntries(TRANSITION_LIST.map(t => [t.type, t]));
 export const DEFAULT_TRANSITION_DURATION = 0.8;
+/** Dla wtyczek (js/plugins): efekt/przejście z samego ciała shadera (main), z dostępem do wspólnych funkcji GLSL. */
+export const makeEffect = (type, label, category, params, body, extra) => fx(type, label, category, params, body, extra);
+export const makeTransition = (type, label, body, desc) => tr(type, label, body, desc);
 
 // ---------------------------------------------------------------- looki
 export const LOOKS = [

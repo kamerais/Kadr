@@ -15,6 +15,7 @@ async function boot() {
   await initAppSettingsEarly(); // motyw i język przed zbudowaniem interfejsu
   await initMixer();
   await initEngine(document.getElementById('preview-canvas'));
+  import('./fonts/fonts.js').then(m => m.initFonts()).catch(e => console.warn('[czcionki]', e)); // pobrane czcionki Google Fonts
   await initUI({ caps });
   await initAppSettingsLate();
 }

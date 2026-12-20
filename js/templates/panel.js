@@ -201,6 +201,67 @@ export function renderTemplatePanel(el, clip) {
           : h('div', { class: 'kt-hint' }, 'Plik zdjęcia nie jest wczytany – wskaż go ponownie w bibliotece mediów.');
         break;
       }
+      case 'font': {
+        // Czcionka klipu: domyślna, systemowe i pobrane z Google Fonts + przeglądarka czcionek.
+        const sel = h('select', { id, class: 'kt-input' });
+        const fill = F => {
+          const inst = F.installedFonts().map(f => f.family);
+          const opt = (value, label) => h('option', { value, selected: (v || '') === value, style: value ? `font-family:"${value}"` : null }, label);
+          const groups = [opt('', 'Domyślna (Inter)')];
+          if (v && !inst.includes(v) && !F.SYSTEM_FONTS.includes(v)) groups.push(opt(v, `${v} (brak na tym komputerze)`));
+          if (inst.length) groups.push(h('optgroup', { label: 'Pobrane z Google Fonts' }, inst.map(f => opt(f, f))));
+          groups.push(h('optgroup', { label: 'Systemowe' }, F.SYSTEM_FONTS.map(f => opt(f, f))));
+          groups.push(h('option', { value: '__more' }, '＋ Więcej czcionek (Google Fonts)…'));
+          sel.replaceChildren(...groups);
+        };
+        import('../fonts/fonts.js').then(F => { F.initFonts().then(() => fill(F)); fill(F); });
+        sel.addEventListener('change', async () => {
+          if (sel.value !== '__more') { set(pd.key, sel.value); return; }
+          sel.value = v || '';
+          const B = await import('../fonts/browser.js');
+          B.openFontBrowser({ onPick: fam => set(pd.key, fam) });
+        });
+        control = h('div', { class: 'kt-fontrow' }, sel,
+          h('button', { class: 'kt-btn', type: 'button', title: 'Przeglądaj i pobieraj czcionki z Google Fonts', onclick: async () => { const B = await import('../fonts/browser.js'); B.openFontBrowser({ onPick: fam => set(pd.key, fam) }); } }, 'Czcionki…'));
+        break;
+      }
+      case 'place': {
+        // Miejsce na mapie: podpowiedzi z wbudowanej bazy miejscowości (offline) + podgląd współrzędnych.
+        const listId = id + '-list';
+        const list = h('datalist', { id: listId });
+        const inp = textHandlers(h('input', { id, class: 'kt-input', type: 'text', value: v ?? '', autocomplete: 'off' }));
+        inp.setAttribute('list', listId);
+        const info = h('div', { class: 'kt-hint' });
+        const online = h('div', { class: 'kt-online', hidden: true });
+        const onBtn = h('button', { class: 'kt-btn', type: 'button', hidden: true, title: 'Szukaj w OpenStreetMap (wymaga internetu)' }, 'Szukaj w internecie');
+        control = h('div', {}, inp, list, info, onBtn, online);
+        import('../map/geo.js').then(G => {
+          const show = () => {
+            const r = G.resolvePlace(inp.value);
+            info.textContent = !inp.value.trim() ? 'Wpisz miasto, państwo albo współrzędne (np. 50.06, 19.94).'
+              : r ? `${r.lat.toFixed(2).replace('.', ',')}°, ${r.lon.toFixed(2).replace('.', ',')}°${r.country ? ' · ' + r.country : ''}${r.approx ? ' · środek państwa' : ''}`
+              : (G.geoReady() ? 'Nie znaleziono – spróbuj nazwy oryginalnej (np. „Lisboa”) albo wpisz współrzędne.' : 'Wczytywanie bazy miejsc…');
+          };
+          const suggest = () => { list.replaceChildren(...G.suggestPlaces(inp.value).map(o => h('option', { value: o.value }, o.label))); show(); online.hidden = true; };
+          const show0 = show;
+          const showAll = () => { show0(); onBtn.hidden = !(inp.value.trim() && G.geoReady() && !G.resolvePlace(inp.value)); };
+          inp.addEventListener('input', showAll);
+          onBtn.addEventListener('click', async () => {
+            onBtn.disabled = true; onBtn.textContent = 'Szukanie…';
+            try {
+              const res = await G.searchOnline(G.placeLabel(inp.value));
+              online.hidden = false;
+              online.replaceChildren(...(res.length ? res.map(o => h('button', { class: 'kt-online-item', type: 'button', onclick: () => { inp.value = o.value; set(pd.key, o.value); } }, o.label))
+                : [h('div', { class: 'kt-hint' }, 'Nic nie znaleziono.')]), h('div', { class: 'kt-hint' }, 'Wyniki: © współtwórcy OpenStreetMap (Nominatim)'));
+            } catch (e) { online.hidden = false; online.replaceChildren(h('div', { class: 'kt-hint' }, 'Wyszukiwanie niedostępne (brak internetu?) – wpisz współrzędne, np. 47.56, 13.65.')); }
+            onBtn.disabled = false; onBtn.textContent = 'Szukaj w internecie';
+          });
+          inp.addEventListener('input', suggest);
+          G.loadGeo().then(showAll, () => { info.textContent = 'Nie udało się wczytać bazy miejsc.'; });
+          showAll();
+        });
+        break;
+      }
       case 'media': {
         const items = mediaOptions();
         control = h('select', { id, class: 'kt-input', onchange: e => set(pd.key, e.target.value) },

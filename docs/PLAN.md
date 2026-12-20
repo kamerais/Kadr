@@ -55,6 +55,14 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Kosze, tagi i oceny gwiazdkowe w panelu mediów.
 - Generator miniatur YouTube – dodatek, domyślnie wyłączony.
 
+## Zrobione (narzędzia twórcy)
+- Cache renderu: ciężkie fragmenty liczone w tle do płynnego podglądu, pasek gotowości na linijce osi czasu.
+- Podzielony ekran (2/3/4 okna) i obraz w obrazie; kadrowanie, zaokrąglone rogi i obramowanie klipów.
+- Animowana mapa podróży (linia z A do B przez przystanki, pojazd, licznik km, 3 style) – offline, bez kafelków.
+- Przeglądarka Google Fonts z pobieraniem jednym kliknięciem; wybór czcionki w każdym szablonie.
+- Wysyłka na YouTube: przygotowanie metadanych + YouTube Studio, opcjonalnie bezpośrednio (własny klient OAuth).
+- System wtyczek (efekty, przejścia, looki, szablony, narzędzia) z przykładem i opisem API.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):

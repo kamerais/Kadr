@@ -28,6 +28,8 @@
       "css/**",
       "js/**",
       "vendor/**",
+      "assets/**",
+      "plugins/**",
       "electron/**",
       "package.json",
       "build/icon.png"

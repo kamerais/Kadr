@@ -190,7 +190,15 @@ export function placeholderArt(ctx, x, y, w, h, t, colors = [PALETTE.accent3, PA
 }
 
 // ───────────────────────── tekst ─────────────────────────
-export const font = (weight, size, family = FONT) => `${weight} ${Math.max(1, size).toFixed(2)}px ${family}`;
+// Czcionka wybrana w klipie (parametr fontFamily) podmienia domyślne rodziny FONT/SERIF na czas rysowania klipu.
+let FONT_OVERRIDE = '';
+const quoteFamily = f => /^[\w-]+$/.test(f) && !/^\d/.test(f) ? f : `"${String(f).replace(/["\\]/g, '')}"`;
+/** Rysuje fn() z podmienioną czcionką (pusta = domyślna). Zwraca wynik fn. */
+export function withFont(family, fn) {
+  const prev = FONT_OVERRIDE; FONT_OVERRIDE = family ? quoteFamily(family) : '';
+  try { return fn(); } finally { FONT_OVERRIDE = prev; }
+}
+export const font = (weight, size, family = FONT) => `${weight} ${Math.max(1, size).toFixed(2)}px ${FONT_OVERRIDE && (family === FONT || family === SERIF) ? `${FONT_OVERRIDE}, ${family}` : family}`;
 /** Łamanie tekstu na linie o maks. szerokości (respektuje \n). */
 export function wrapText(ctx, text, maxWidth) {
   const out = [];

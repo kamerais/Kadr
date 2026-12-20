@@ -60,6 +60,19 @@ Skrót odpala `Kadr.cmd`, który:
 
 Pierwsze uruchomienie trwa kilka minut (pobieranie Electrona), kolejne kilka sekund. Projekty są wspólne z zainstalowaną wersją Kadr. Skrót możesz też zrobić ręcznie: prawy klik na `Kadr.cmd` → „Wyślij do” → „Pulpit (utwórz skrót)”.
 
+## Narzędzia (menu „Narzędzia”)
+
+- **Podzielony ekran / obraz w obrazie** – 2, 3 lub 4 okna albo małe okno w rogu; kadrowanie, rogi i ramka w inspektorze (Obraz → Kadrowanie i ramka).
+- **Czcionki Google Fonts** – szukaj, podglądaj i pobieraj jednym kliknięciem; czcionkę wybierasz w każdym szablonie. Pobrane działają offline.
+- **Cache renderu** – ciężkie fragmenty (efekty, kilka warstw, szablony) liczą się w tle, a podgląd gra je płynnie. Pasek na linijce osi czasu: pomarańczowy = do policzenia, zielony = gotowe.
+- **Wyślij na YouTube** – tytuł, opis z rozdziałami ze znaczników, tagi i miniatura gotowe do wklejenia w YouTube Studio. W aplikacji desktopowej można też wysyłać bezpośrednio – wymaga jednorazowego utworzenia własnego klienta OAuth w Google Cloud (instrukcja w oknie). Uwaga: Google ustawia na stałe jako prywatne filmy wysłane przez API z projektu, który nie przeszedł audytu YouTube.
+- **Wtyczki** – nowe efekty, przejścia, looki, szablony i narzędzia od innych osób; jak napisać własną: [docs/WTYCZKI.md](docs/WTYCZKI.md).
+- Szablon **Mapa podróży** (Szablony → Wskazanie) – animowana trasa z A do B, działa offline.
+
+### Dane i licencje
+
+Mapa: kontury i miasta z [Natural Earth](https://www.naturalearthdata.com) (domena publiczna), miejscowości z [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); opcjonalne wyszukiwanie w internecie: [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org) (© współtwórcy OpenStreetMap). Szczegóły: [assets/map/ZRODLA.md](assets/map/ZRODLA.md). Czcionki: [Google Fonts](https://fonts.google.com) (OFL / Apache 2.0).
+
 ## Budowanie instalatora
 
 Na Windows:

@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { slider, section, button, textInput, iconButton } from './widgets.js';
 import { transport } from './transportctl.js';
 import * as E from './edit.js';
+import { renderShapeSection } from './layouts.js';
 
 const TABS = [
   { id: 'image', label: 'Obraz', icon: 'sliders' },
@@ -190,7 +191,7 @@ function renderImageTab(pane, clip, track) {
   info.append(h('div.k-row', button('Do głowicy', () => store.update(pp => { getClip(pp, id).start = store.playhead; }, 'clip-move'), { small: true, icon: 'chevR', title: 'Przesuń początek klipu do głowicy' }),
     button('Dopasuj do kadru', () => store.update(pp => { const c = getClip(pp, id); c.transform.scale = 1; c.transform.x = 0; c.transform.y = 0; }, 'transform'), { small: true, icon: 'fit' })));
   const time = h('div.insp-time');
-  pane.append(sec, time, info);
+  pane.append(sec, renderShapeSection(clip, track), time, info);
   mountExternal(time, './speed.js', 'renderTimeSections', clip);
   // usuwanie tła AI (opcjonalne, domyślnie wyłączone) – tylko obraz z pliku na ścieżce wideo
   if (clip.type === 'media' && media && media.kind !== 'audio' && track.kind === 'video') {

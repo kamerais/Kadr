@@ -18,7 +18,7 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
-import { initViewerOverlays, safeButton, compareButton } from '../viewer/overlays.js';
+import { toolsButton, initToolsMenu } from './toolsmenu.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -51,6 +51,7 @@ export async function initUI({ caps = {} } = {}) {
   buildTransport(document.getElementById('transport'));
   initInspector(document.getElementById('inspector'));
   initTimeline(document.getElementById('timeline'));
+  initToolsMenu();
   buildStatusbar(document.getElementById('statusbar'));
   initShortcuts();
   tryImport('./tools.js').then(m => m?.initTools?.()); // menu: rytm, zagnieżdżenia, warstwy korekcyjne
@@ -153,7 +154,8 @@ function buildTopbar(el, caps) {
       button('Otwórz', openProject, { variant: 'ghost', icon: 'open', title: 'Otwórz projekt (Ctrl+O)' }),
       button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
       button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' }),
-      button('Archiwum', e => { const r = e.currentTarget.getBoundingClientRect(); import('../tools/archive.js').then(m => contextMenu(r.left, r.bottom + 4, m.archiveMenuItems())); }, { variant: 'ghost', icon: 'folder', title: 'Zbierz wszystkie pliki projektu do jednego folderu / podłącz przeniesione pliki' })),
+      button('Archiwum', e => { const r = e.currentTarget.getBoundingClientRect(); import('../tools/archive.js').then(m => contextMenu(r.left, r.bottom + 4, m.archiveMenuItems())); }, { variant: 'ghost', icon: 'folder', title: 'Zbierz wszystkie pliki projektu do jednego folderu / podłącz przeniesione pliki' }),
+      toolsButton()),
     h('div.tb-divider'),
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' }), appSettingsButton()),
     h('div.tb-divider'),
