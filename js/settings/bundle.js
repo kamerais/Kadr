@@ -6,7 +6,7 @@ import { db } from '../core/db.js';
 
 const FORMAT = 'kadr-presets';
 const NOT_PRESETS = new Set(['kv', 'files', 'projects', 'proxies', 'versions']); // dane projektów i mediów – nie presety
-const SECRET = /key|token|secret|haslo|password/i;
+const SECRET = /key$|apikey|token|secret|haslo|password/i; // klucze API (np. kadr.subs.elevenlabsKey) – nigdy do pliku
 const kinds = new Map();
 
 /** Rejestracja własnego rodzaju presetu przez moduł (np. LUT-y, skróty). */
