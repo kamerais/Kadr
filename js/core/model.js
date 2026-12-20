@@ -7,7 +7,7 @@ export const DEFAULT_COLOR = () => ({
   highlights: 0, shadows: 0, vibrance: 0, vignette: 0, lut: null,
 });
 export const DEFAULT_TRANSFORM = () => ({ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
-export const DEFAULT_AUDIO = () => ({ gainDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, eq: { low: 0, mid: 0, high: 0 }, compressor: false, mute: false });
+export const DEFAULT_AUDIO = () => ({ gainDb: 0, pan: 0, fadeIn: 0, fadeOut: 0, eq: { low: 0, mid: 0, high: 0 }, compressor: false, mute: false, denoise: { enabled: false, strength: 0.6 } });
 
 export function createProject(opts = {}) {
   return {
@@ -52,7 +52,7 @@ export function projectDuration(p) {
   let d = 0; for (const t of p.tracks) for (const c of t.clips) d = Math.max(d, clipEnd(c)); return d;
 }
 // Wartość parametru z uwzględnieniem keyframe'ów. path np. 'transform.scale'.
-const EASE = { linear: x => x, easeIn: x => x * x, easeOut: x => 1 - (1 - x) * (1 - x), easeInOut: x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2 };
+export const EASE = { linear: x => x, hold: () => 0, easeIn: x => x * x, easeOut: x => 1 - (1 - x) * (1 - x), easeInOut: x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2 };
 export function valueAt(clip, path, localT) {
   const kf = clip.keyframes?.[path];
   if (!kf || !kf.length) return path.split('.').reduce((o, k) => o?.[k], clip);
@@ -63,6 +63,53 @@ export function valueAt(clip, path, localT) {
   }
   return kf[kf.length - 1].v;
 }
+// ───────── prędkość klipu (stała `clip.speed` albo rampa: keyframe'y na ścieżce 'speed') ─────────
+export const MIN_SPEED = 0.05, MAX_SPEED = 16;
+const clampSpeed = v => Math.min(MAX_SPEED, Math.max(MIN_SPEED, Number.isFinite(+v) && +v > 0 ? +v : 1));
+export const hasSpeedRamp = clip => (clip?.keyframes?.speed?.length || 0) > 0;
+/** Chwilowa prędkość klipu w czasie lokalnym (s od początku klipu). */
+export function speedAt(clip, localT) {
+  return clampSpeed(hasSpeedRamp(clip) ? valueAt(clip, 'speed', localT) : clip.speed || 1);
+}
+const RAMP_STEP = 1 / 240;
+const rampCache = new Map(); // klucz: keyframe'y + długość → skumulowana całka prędkości
+function rampTable(clip) {
+  const kf = clip.keyframes.speed;
+  const dur = Math.max(0, clip.duration || 0) + 1;
+  const key = JSON.stringify(kf) + '|' + Math.ceil(dur);
+  let tab = rampCache.get(key);
+  if (tab) return tab;
+  const n = Math.ceil(dur / RAMP_STEP) + 1;
+  tab = new Float64Array(n);
+  let acc = 0, prev = speedAt(clip, 0);
+  for (let i = 1; i < n; i++) { const v = speedAt(clip, i * RAMP_STEP); acc += (prev + v) * 0.5 * RAMP_STEP; tab[i] = acc; prev = v; }
+  if (rampCache.size > 64) rampCache.delete(rampCache.keys().next().value);
+  rampCache.set(key, tab);
+  return tab;
+}
+/** Ile sekund źródła zużywa klip od początku do czasu lokalnego localT (całka prędkości). */
+export function sourceSpan(clip, localT) {
+  if (!(localT > 0)) return (localT || 0) * speedAt(clip, 0); // przed początkiem (np. wydłużanie głowy klipu)
+  const lt = localT;
+  if (!hasSpeedRamp(clip)) return lt * (clip.speed || 1);
+  const tab = rampTable(clip);
+  const x = lt / RAMP_STEP, i = Math.floor(x);
+  if (i >= tab.length - 1) return tab[tab.length - 1] + (lt - (tab.length - 1) * RAMP_STEP) * speedAt(clip, lt);
+  return tab[i] + (tab[i + 1] - tab[i]) * (x - i);
+}
+/** Czas w źródle (s) dla czasu lokalnego klipu: in + ∫ prędkość. */
+export const sourceTimeAt = (clip, localT) => (clip.in || 0) + sourceSpan(clip, localT);
+/** Odwrotność: czas lokalny, w którym klip dochodzi do danego czasu źródła (prędkość > 0, więc monotoniczne). */
+export function localTimeForSource(clip, srcT) {
+  const span = srcT - (clip.in || 0);
+  if (span <= 0) return 0;
+  if (!hasSpeedRamp(clip)) return span / (clip.speed || 1);
+  let lo = 0, hi = Math.max(1, clip.duration || 1);
+  while (sourceSpan(clip, hi) < span && hi < 1e6) hi *= 2;
+  for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; if (sourceSpan(clip, m) < span) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+
 // Klipy aktywne w czasie t, od dolnej ścieżki wideo do górnej (kolejność kompozycji).
 export function activeVideoClips(p, t) {
   const out = [];

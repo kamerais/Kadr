@@ -1,9 +1,10 @@
 // Kadr – panel Audio w inspektorze + mierniki poziomu (moduł E).
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { DEFAULT_AUDIO } from '../core/model.js';
+import { DEFAULT_AUDIO, sourceTimeAt, valueAt } from '../core/model.js';
 import { mixer } from './mixer.js';
 import { getSourcePeak } from './waveform.js';
+import { denoiseProgress } from './denoise.js';
 import { ensureExportCss } from '../export/style.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -12,7 +13,7 @@ const fmtPan = v => (Math.abs(v) < 0.005 ? 'Środek' : v < 0 ? `L ${Math.round(-
 const fmtSec = v => `${v.toFixed(2)} s`;
 
 function getAudio(p, clipId) {
-  for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === clipId); if (c) { c.audio = { ...DEFAULT_AUDIO(), ...(c.audio || {}) }; c.audio.eq = { ...DEFAULT_AUDIO().eq, ...(c.audio.eq || {}) }; return c.audio; } }
+  for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === clipId); if (c) { c.audio = { ...DEFAULT_AUDIO(), ...(c.audio || {}) }; c.audio.eq = { ...DEFAULT_AUDIO().eq, ...(c.audio.eq || {}) }; c.audio.denoise = { ...DEFAULT_AUDIO().denoise, ...(c.audio.denoise || {}) }; return c.audio; } }
   return null;
 }
 
@@ -38,6 +39,76 @@ function slider({ label, min, max, step, value, def, fmt, onSet, clipId, vertica
   inp.addEventListener('dblclick', () => { inp.value = def; begin(); apply(def); end(); });
   inp.title = 'Dwuklik – wartość domyślna';
   if (vertical) row.append(val, inp, lab); else row.append(lab, inp, val);
+  return row;
+}
+
+// ───────────── suwak z kluczami animacji (głośność, panorama) ─────────────
+const findClip = (p, id) => { for (const tr of p.tracks) { const c = tr.clips.find(c => c.id === id); if (c) return c; } return null; };
+const halfFrame = () => 0.5 / (store.project.fps || 30);
+const localT = c => Math.min(Math.max(store.playhead - c.start, 0), c.duration);
+/** Ustawia wartość: gdy właściwość ma klucze – w kluczu pod głowicą (tworzy go), inaczej wartość stała. */
+function setKeyed(p, clipId, key, v) {
+  const c = findClip(p, clipId); if (!c) return;
+  const path = 'audio.' + key, kf = c.keyframes?.[path];
+  if (kf?.length) {
+    const lt = localT(c), k = kf.find(f => Math.abs(f.t - lt) < halfFrame());
+    if (k) k.v = v; else { kf.push({ t: lt, v, ease: 'easeInOut' }); kf.sort((a, b) => a.t - b.t); }
+  } else { getAudio(p, clipId)[key] = v; }
+}
+function toggleKey(clipId, key) {
+  store.update(p => {
+    const c = findClip(p, clipId); if (!c) return;
+    const path = 'audio.' + key, lt = localT(c);
+    c.keyframes ||= {};
+    const kf = c.keyframes[path] || [];
+    const i = kf.findIndex(f => Math.abs(f.t - lt) < halfFrame());
+    const v = valueAt(c, path, lt) ?? DEFAULT_AUDIO()[key];
+    if (i >= 0) { kf.splice(i, 1); if (!kf.length) { delete c.keyframes[path]; getAudio(p, clipId)[key] = v; } }
+    else { kf.push({ t: lt, v, ease: 'easeInOut' }); kf.sort((a, b) => a.t - b.t); c.keyframes[path] = kf; }
+  }, 'keyframe');
+}
+function kfSlider({ label, key, min, max, step, def, fmt, clipId }) {
+  const row = h('div', 'ka-row ka-kfrow');
+  const lab = h('label', 'ka-label', label);
+  const val = h('span', 'ka-value', '');
+  const inp = h('input', 'ka-range'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step;
+  const nav = h('span', 'ka-kf');
+  const mk = (cls, txt, title, fn) => { const b = h('button', 'ka-kfbtn ' + cls, txt); b.type = 'button'; b.title = title; b.addEventListener('click', fn); nav.append(b); return b; };
+  const clip = () => findClip(store.project, clipId);
+  const jump = dir => { const c = clip(); if (!c) return; const kf = c.keyframes?.['audio.' + key] || [], lt = store.playhead - c.start;
+    const k = dir > 0 ? kf.find(f => f.t > lt + halfFrame()) : [...kf].reverse().find(f => f.t < lt - halfFrame());
+    if (k) import('../ui/transportctl.js').then(m => m.transport.seek(c.start + k.t)); };
+  const prev = mk('prev', '‹', 'Poprzedni klucz', () => jump(-1));
+  const dia = mk('dia', '◆', 'Dodaj/usuń klucz w głowicy (animacja ' + label.toLowerCase() + ')', () => toggleKey(clipId, key));
+  const next = mk('next', '›', 'Następny klucz', () => jump(1));
+  const refresh = () => {
+    const c = clip(); if (!c) return;
+    const kf = c.keyframes?.['audio.' + key] || [], lt = store.playhead - c.start;
+    const v = valueAt(c, 'audio.' + key, localT(c)) ?? def;
+    if (document.activeElement !== inp) inp.value = v;
+    val.textContent = fmt(+v);
+    dia.classList.toggle('on', kf.some(f => Math.abs(f.t - lt) < halfFrame()));
+    dia.classList.toggle('has', kf.length > 0);
+    row.classList.toggle('animated', kf.length > 0);
+    dia.disabled = lt < -1e-6 || lt > c.duration + 1e-6;
+    prev.disabled = !kf.some(f => f.t < lt - halfFrame());
+    next.disabled = !kf.some(f => f.t > lt + halfFrame());
+  };
+  let inGesture = false;
+  const begin = () => { if (!inGesture) { inGesture = true; store.beginGesture(); } };
+  const end = () => { if (inGesture) { inGesture = false; store.commitGesture(); bus.emit('project:changed', { reason: 'audio' }); } };
+  const apply = v => { val.textContent = fmt(v); store.live(p => setKeyed(p, clipId, key, v)); };
+  inp.addEventListener('pointerdown', begin);
+  inp.addEventListener('input', () => { begin(); apply(parseFloat(inp.value)); });
+  inp.addEventListener('change', end);
+  inp.addEventListener('pointerup', end);
+  inp.addEventListener('blur', end);
+  inp.addEventListener('dblclick', () => { inp.value = def; begin(); apply(def); end(); });
+  inp.title = 'Dwuklik – wartość domyślna';
+  const onPh = () => { if (!row.isConnected) { bus.off('playhead:changed', onPh); bus.off('project:changed', onPh); return; } refresh(); };
+  bus.on('playhead:changed', onPh); bus.on('project:changed', onPh);
+  row.append(lab, inp, val, nav);
+  refresh();
   return row;
 }
 
@@ -143,8 +214,9 @@ export function renderAudioPanel(el, clip) {
 
   // Głośność
   const secVol = section('Głośność');
-  secVol.append(slider({ label: 'Wzmocnienie', min: -60, max: 12, step: 0.1, value: a.gainDb, def: 0, fmt: fmtDb, clipId: id, onSet: (x, v) => { x.gainDb = v; } }));
-  secVol.append(slider({ label: 'Panorama', min: -1, max: 1, step: 0.01, value: a.pan, def: 0, fmt: fmtPan, clipId: id, onSet: (x, v) => { x.pan = v; } }));
+  secVol.append(kfSlider({ label: 'Wzmocnienie', key: 'gainDb', min: -60, max: 12, step: 0.1, def: 0, fmt: fmtDb, clipId: id }));
+  secVol.append(kfSlider({ label: 'Panorama', key: 'pan', min: -1, max: 1, step: 0.01, def: 0, fmt: fmtPan, clipId: id }));
+  secVol.append(h('p', 'ka-hint', '◆ – klucz w miejscu głowicy. Gdy głośność ma klucze, suwak ustawia klucz w bieżącej klatce, a na osi czasu widać żółtą linię głośności.'));
   const actions = h('div', 'ka-actions');
   const norm = h('button', 'ka-btn', 'Normalizuj');
   norm.type = 'button'; norm.title = 'Ustaw wzmocnienie tak, by szczyt fragmentu klipu wynosił −1 dBFS';
@@ -152,7 +224,7 @@ export function renderAudioPanel(el, clip) {
     norm.disabled = true; norm.textContent = 'Analiza…';
     try {
       const f = store.findClip(id)?.clip || clip;
-      const peak = await getSourcePeak(f.mediaId, f.in || 0, (f.in || 0) + f.duration * (f.speed || 1));
+      const peak = await getSourcePeak(f.mediaId, f.in || 0, sourceTimeAt(f, f.duration));
       if (peak <= 1e-5) { norm.textContent = 'Cisza'; setTimeout(() => { norm.textContent = 'Normalizuj'; norm.disabled = false; }, 1200); return; }
       const g = Math.max(-60, Math.min(12, -1 - 20 * Math.log10(peak)));
       commit(id, x => { x.gainDb = Math.round(g * 10) / 10; }, 'audio-normalize');
@@ -186,7 +258,38 @@ export function renderAudioPanel(el, clip) {
   secDyn.append(toggle('Kompresor głosu', !!a.compressor, v => commit(id, x => { x.compressor = v; })));
   secDyn.append(h('p', 'ka-hint', 'Wyrównuje głośność mowy (próg −26 dB, 4:1, +6 dB). Master ma zawsze limiter −1,5 dBFS.'));
 
-  root.append(secVol, secFade, secEq, secDyn);
+  // Odszumianie (opcjonalne, domyślnie wyłączone)
+  const dn = { ...DEFAULT_AUDIO().denoise, ...(a.denoise || {}) };
+  const secDn = section('Odszumianie');
+  const dnRow = h('div', 'ka-actions');
+  dnRow.append(toggle('Odszumianie mowy', !!dn.enabled, v => commit(id, x => { x.denoise = { ...x.denoise, enabled: v }; }, 'audio-denoise')));
+  const LEVELS = [{ v: 0.35, l: 'Lekkie' }, { v: 0.6, l: 'Średnie' }, { v: 0.85, l: 'Mocne' }];
+  const seg = h('div', 'ka-seg');
+  for (const L of LEVELS) {
+    const b = h('button', 'ka-seg-btn' + (Math.abs(dn.strength - L.v) < 0.01 ? ' on' : ''), L.l);
+    b.type = 'button'; b.disabled = !dn.enabled;
+    b.title = `Siła odszumiania: ${L.l.toLowerCase()}`;
+    b.addEventListener('click', () => commit(id, x => { x.denoise = { ...x.denoise, strength: L.v }; }, 'audio-denoise'));
+    seg.append(b);
+  }
+  const segRow = h('div', 'ka-row');
+  segRow.append(h('label', 'ka-label', 'Siła'), seg);
+  const dnStatus = h('p', 'ka-hint');
+  const showDn = () => {
+    if (!dn.enabled) { dnStatus.textContent = 'Usuwa stały szum tła (szum, buczenie, wentylator) z nagrania mowy. Profil szumu jest wykrywany automatycznie z najcichszych fragmentów.'; return; }
+    const pr = denoiseProgress(clip.mediaId, dn.strength);
+    dnStatus.textContent = pr == null ? 'Odszumianie ruszy przy odtwarzaniu lub eksporcie.'
+      : pr >= 1 ? 'Gotowe – słychać wersję odszumioną.' : `Liczenie… ${Math.round(pr * 100)}% (do końca gra oryginał)`;
+  };
+  showDn();
+  const onDn = e => { if (!dnStatus.isConnected) { bus.off?.('audio:denoise', onDn); return; } if (e.mediaId === clip.mediaId) showDn(); };
+  bus.on('audio:denoise', onDn);
+  if (dn.enabled && denoiseProgress(clip.mediaId, dn.strength) == null) {
+    import('./mixer.js').then(async m => { const buf = await m.decodeMedia(clip.mediaId); if (buf) { const d = await import('./denoise.js'); d.ensureDenoised(clip.mediaId, dn.strength, buf); showDn(); } });
+  }
+  secDn.append(dnRow, segRow, dnStatus);
+
+  root.append(secVol, secFade, secEq, secDyn, secDn);
 
   function section(name) { const s = h('section', 'ka-sec'); s.append(h('h4', 'ka-sec-title', name)); return s; }
 }

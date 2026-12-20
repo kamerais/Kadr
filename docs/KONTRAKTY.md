@@ -45,6 +45,10 @@ Teksty interfejsu po polsku.
   - `TRANSITIONS[type] = {type, label, frag}`.
   - `LOOKS = [{id, label, color:{…częściowe DEFAULT_COLOR}, effects:[{type, params}]}]`.
 - Konwencja shaderów: `#version 300 es`, `precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform vec2 u_res; uniform float u_time;` + `uniform float u_<key>` dla każdego parametru. Przejścia: `u_from, u_to, u_progress (0..1), u_res`. Kolory w teksturach są w premultiplied alpha.
+- LUT-y (`js/fx/lut.js`): `clip.color.lut = {id, name, strength 0..1, enabled}` (null = brak). Id `builtin:*` (wbudowane, generowane w kodzie: ciepły film, teal & orange, chłodny, cz-b) albo `lut_*` (plik użytkownika w magazynie IndexedDB `luts` {id, name, size, data:Float32Array N³·3, addedAt}).
+  `parseCube(text)` (3D do 65³, 1D → 3D 33³), `importCubeFile(file)`, `listLuts()`, `deleteLut(id)`, `getLut(id)` (synchronicznie; ładuje i woła `render:request`), `loadLut(id)`, `preloadProjectLuts(project)` (render dokładny/eksport czeka na LUT-y), `lutStrip(lut)`.
+  Kompozytor wgrywa LUT jako pasek 2D (szer. N·N, wys. N, plaster = niebieski) do `u_lut`, `u_lutSize`, siła w `u_lutEnabled`; LUT stosowany na końcu korekcji (sRGB). Brakujący LUT – ostrzeżenie raz, render bez niego. Kopiuj/wklej korekcję przenosi LUT.
+- Wektoroskopy (`js/ui/scopes.js`, lewy panel strony Kolor): przebieg, parada, histogram, wektoroskop (Cb/Cr BT.709, linia skóry, cele 75%, wzmocnienie 1×/2×/4×) i tryb „Oba” (przebieg + wektoroskop).
 - `js/fx/panels.js`: `renderColorPanel(el, clip)`, `renderEffectsPanel(el, clip)`, `renderTransitionPanel(el, clip)`, `renderFxLibrary(el)`.
 
 ### D. Animowane szablony B-roll — `js/templates/*`
@@ -56,6 +60,8 @@ Teksty interfejsu po polsku.
 ### E. Audio + eksport — `js/audio/*`, `js/export/*`
 - `js/audio/mixer.js`: `initMixer()`, `mixer.play(fromT)`, `mixer.stop()`, `mixer.now()` (s projektu), `mixer.isRunning()`, `mixer.getLevels() → {l, r}` (dBFS), `mixer.renderOffline(from, to) → Promise<AudioBuffer>`.
   Dźwięk z `AudioBuffer` (decodeAudioData pliku), planowany przez `AudioBufferSourceNode`; per klip gain/pan/EQ 3-pasmowy/fade/kompresor; mute ścieżki; master limiter.
+- Ściszanie muzyki pod mową (OPCJONALNE, domyślnie wyłączone) – `js/audio/ducking.js`: `project.ducking = {enabled:false, amountDb:-12, threshold:-38, attack:0.15, release:0.6, hold:0.35}` (`duckSettings(p)` uzupełnia domyślne). Rola ścieżki `track.duckRole = 'voice'|'music'|'none'` (brak/`'auto'` = zgadywanie: nazwa ścieżki, dźwięk z nagrań wideo = mowa, pliki audio = muzyka; `trackRole(p, track)`). `duckEnvelope(p, getBuffer)` – deterministyczna krzywa dB (krok 20 ms) z RMS klipów mowy (histereza, podtrzymanie, próg ≥ szum tła + 9 dB, wyprzedzenie = attack); mikser wstawia GainNode na klipach ścieżek „Muzyka” i planuje krzywą (`scheduleDuck`) – identycznie w podglądzie i w `renderOffline`. UI: sekcja pod mikserem ścieżek (strona Audio) + wybór roli nad suwakiem ścieżki.
+- Odszumianie mowy klipu (OPCJONALNE, domyślnie wyłączone) – `js/audio/denoise.js` + `denoise.worker.js`: `clip.audio.denoise = {enabled:false, strength:0.35|0.6|0.85}`. Bramkowanie widmowe (STFT 1024/256, profil szumu z 20% najcichszych ramek, Wiener z podłogą) w Web Workerze, wynik w pamięci per (mediaId, siła). Do końca liczenia podgląd gra oryginał (zdarzenie `audio:denoise {mediaId, strength, progress, done, error}`), eksport (`renderOffline`) czeka na wersję odszumioną.
 - `js/audio/waveform.js`: `getPeaks(mediaId, samplesPerSecond) → Promise<Float32Array>` (dla osi czasu).
 - `js/audio/panel.js`: `renderAudioPanel(el, clip)`.
 - `js/export/presets.js`: presety platform (domyślnie YouTube), rozdzielczości 1080p/1440p/2160p (+ 9:16 Shorts/TikTok/Reels), FPS 24/25/30/50/60, kodeki H.264 i H.265 (HEVC) przez WebCodecs z `hardwareAcceleration:'prefer-hardware'` (NVENC na RTX).
@@ -89,6 +95,46 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
+### Prędkość i stabilizacja – `js/ui/speed.js`, `js/engine/stabilize.js`
+- Prędkość stała `clip.speed` albo rampa: `clip.keyframes.speed [{t,v,ease}]`. Czas źródła ZAWSZE przez `sourceTimeAt(clip, localT)` (= in + ∫ prędkość), chwilowa prędkość `speedAt`, odwrotność `localTimeForSource`, `hasSpeedRamp` (`js/core/model.js`). Mikser: automatyka `playbackRate` (setValueCurveAtTime). Połączony dźwięk dostaje tę samą prędkość/rampę.
+- `clip.stabilize = {enabled, strength 0..1, zoom:'auto'|number, data:{mediaId, t0, fps, n, tx[], ty[], ta[]}}` – surowa skumulowana trajektoria (ułamki kadru źródła, rad); wygładzanie i korekta liczone w `stabilizationAt(clip, localT)`, stosowane w `Compositor.placement` (podgląd i eksport).
+- Sekcje „Prędkość” i „Stabilizacja”: `renderTimeSections(el, clip, {stabilize})` (zakładka Obraz; dla klipów audio – zakładka Audio).
+## Moduły 0.4 (narzędzia montażysty)
+### Wykrywanie ujęć – `js/tools/shots.js`
+- `analyzeShots(mediaId, from, to, {onProgress, signal})` – każda klatka źródła w 64×36 (mediabunny `CanvasSink`), krzywa zmian (histogram RGB 512 + siatka jasności 8×6), cache w pamięci.
+- `pickCuts(analiza, czułość 0…1, minShot)` – lokalne maksima ponad średnią+k·odchylenie otoczenia i próg; `applyCuts(clipId, czasy, {split, markers})` – jeden krok cofania, dzieli też połączony dźwięk.
+- `openShotDetection(clip?)` (strona Cięcie, menu klipu), `detectAndSplit(clipId, opts)` (dla reżysera AI).
+### Mikser – `js/audio/mixer.js`, `js/audio/trackmixer.js`
+- Szyna ścieżki: głośność/mute/solo → `track.eq {on, hpf, low, lowFreq, mid, midFreq, midQ, high, highFreq}` → `track.comp {on, threshold, ratio, attack, release, makeup}` → `track.pan` → mierniki. Ten sam graf w podglądzie i eksporcie. Kompresor zawsze w torze (wył. = 1:1), żeby opóźnienie było jednakowe.
+- `mixer.getTrackLevels(trackId) → {l, r, lRms, rRms, gr}`, `trackEqResponse(track, freqs)`, `TRACK_EQ_DEFAULT/TRACK_COMP_DEFAULT`.
+### Dopasowanie koloru – `js/tools/colormatch.js`
+- `matchColor(target, ref) → {color, before, after}`: 3 klatki każdego klipu przez prawdziwy `COLOR_SHADER` (fx/runner), statystyki Lab, przeszukiwanie po współrzędnych (ekspozycja, kontrast, temperatura, odcień, nasycenie, cienie/światła, lift/gain RGB). `openColorMatch(ids?)` (strona Kolor, menu klipu).
+### Podgląd przejść na żywo – `js/fx/livepreview.js`
+- `startTransitionPreview(type) → stop()`: hover w bibliotece/panelu przejść gra przejście w podglądzie programu na cięciu zaznaczonego klipu (albo najbliższym głowicy), z kopii projektu – projekt się nie zmienia.
+### Archiwum projektu – `js/tools/archive.js`
+- `archiveProject({usedOnly})` → folder `<Nazwa> (archiwum)/` z `<Nazwa>.kadr.json` i `media/`; media dostają `archivePath`. File System Access API (`showDirectoryPicker`).
+- `relinkFromFolder({onlyMissing})` – dopasowanie: `archivePath` → nazwa + rozmiar → nazwa; `openArchive()`; pasek „Brakuje N plików” w bibliotece mediów; menu „Archiwum” w pasku górnym.
+
+## Moduły 0.4 (rytm, głośność, warstwy, zagnieżdżenia, usuwanie tła, skróty)
+### Rytm muzyki – `js/audio/beats.js` (czyste funkcje), `js/audio/beatsui.js` (okno)
+- `detectBeats(AudioBuffer|Float32Array[], sr, {from,to}) → {bpm, confidence, beats:[{t (s źródła), strength, bar 0–3}]}`; `pickBeats`, `rescaleBeats(res, 2|0.5)`.
+- Wynik to tylko PROPOZYCJE: okno pokazuje je na przebiegu, pozwala odsłuchać z metronomem, zmienić gęstość/próg/przesunięcie i dopiero po zatwierdzeniu dodaje znaczniki. Nic nie jest cięte automatycznie.
+- Znacznik rytmu: `{id, t, label, note, kind:'beat', bar, strength}` w `project.markers` (przyciąganie jak zwykłe znaczniki; oś rysuje je jako krótkie kreski). `removeBeatMarkers(from,to)`.
+### Głośność – `js/audio/loudness.js`, `js/audio/loudnessui.js`
+- `measureLoudness` (ITU-R BS.1770-4: filtr K, bramkowanie −70/−10, true peak 4×, LRA), `normalizeLoudness(buf, sr, {target, truePeak})` (wzmocnienie + limiter true-peak z wyprzedzeniem, maks. +24 dB).
+- `exportVideo({..., loudness:{target, truePeak}})`; `blob.exportInfo.loudness`. Okno eksportu: pole „Głośność” (`localStorage['kadr.export.loudness']`: platform|-14|-16|-23|off; „wg platformy” = −14 LUFS, preset może mieć `loudness`). Strona Audio: przycisk „LUFS”.
+### Warstwy korekcyjne i zagnieżdżenia – `js/core/compound.js`, `js/ui/nest.js`
+- Klip `type:'adjust'` na ścieżce wideo: kompozytor stosuje jego kolor i efekty do już złożonego obrazu pod nim (`Compositor.applyAdjustment`), krycie = siła.
+- `project.compounds[id] = {id, name, duration, tracks}`; klip `type:'compound', compoundId` pokazuje [in, in+duration·speed) swojej osi. Obraz: `gather` rekurencyjnie (maks. 4 poziomy) → `src.nested` → `Compositor.renderLayers` do bufora. Dźwięk: `flattenCompoundAudio` (wirtualne klipy `${outer}~${inner}` na szynie ścieżki zewnętrznej).
+- `nestSelection(ids)`, `unnestClip(id)`, `addAdjustmentLayer(t, dur)`. Kompozytor składa teraz do bufora roboczego (`renderLayers(layers, target, W, H)`), a na końcu kopiuje na ekran.
+- Menu osi czasu: `menuExtras.clip/empty` w `js/ui/timeline.js` (rejestracja w `js/ui/tools.js`).
+### Usuwanie tła (OPCJONALNE, domyślnie wyłączone) – `js/bg/*`
+- `clip.bgRemove = {enabled, model:'portrait'|'general', mode:'transparent'|'blur'|'color', color, threshold, softness, grow}`.
+- Lokalnie i za darmo: transformers.js (`vendor/transformers`) w Web Workerze `js/bg/bg.worker.js`, WebGPU (zapasowo wasm); modele z huggingface.co w cache przeglądarki: `Xenova/modnet` (szybki, ludzie) albo `onnx-community/BiRefNet_lite-ONNX` (dokładny). Bez API i tokenów.
+- `matteFor(clip, frame, srcT, mode)` → `src.matte` → `Compositor.applyMatte` (próg, miękkość, rozszerzenie krawędzi, tło przezroczyste/rozmyte/kolor). Podgląd przy odtwarzaniu nie czeka (najbliższa gotowa maska), eksport liczy maskę dla każdej klatki. Tryb testowy: `?bgMock=1`.
+### Skróty – `js/ui/shortcuts.js`
+- `ACTIONS` (id, grupa, opis, run), układy `PRESETS` kadr | premiere | davinci, własne zmiany w `localStorage['kadr.keymap.v1'] = {preset, overrides:{actionId:[combo]}}`. Zapis skrótu: `Ctrl+Alt+Shift+Klawisz`, litery/cyfry z `e.code` (niezależne od układu klawiatury). `openKeymapEditor()` (przycisk ⓘ na pasku, Ctrl+Alt+K).
+
 ## Moduły 0.4 – udostępnianie
 ### Ustawienia aplikacji – `js/settings/*`, `css/themes.css`
 - `prefs.js`: `prefs` (localStorage `kadr.prefs`: theme, custom, lang, encoder, updates, tutorialDone), `setPrefs(patch)` → zdarzenie `prefs:changed {keys, prefs}`.
@@ -108,3 +154,12 @@ Teksty interfejsu po polsku.
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.
+
+### Znaczniki i rozdziały YouTube – `js/export/chapters.js`, `js/ui/markers.js`
+- Znacznik: `{id, t, label, note, color:'yellow'|'red'|'green'|'blue'|'purple'|'pink', chapter:true}` (brak `chapter` = rozdział, brak `color` = żółty); `E.updateMarker(id, patch)`.
+- `buildChapters(markers, {from, to, autoIntro}) → {chapters, text, problems:[{level:'error'|'info', text}], ok}` – czyste funkcje; czasy względem `from` (rozdział trwający w `from` zaczyna się od 0:00), zasady YouTube: 0:00, ≥3 rozdziały, każdy ≥10 s.
+- Panel `markers` w lewym panelu (Montaż, Cięcie); okno eksportu: opcja „Rozdziały YouTube ze znaczników” (domyślnie przy poziomym presecie YouTube), po eksporcie zapis `<nazwa> - rozdzialy.txt` + schowek. localStorage `kadr.chapters.intro`.
+
+### Klucze animacji (0.4)
+- Ścieżki kluczy: `transform.x|y|scale|rotation|opacity`, `audio.gainDb`, `audio.pan`, `speed`. `ease` klucza opisuje dojście DO niego od poprzedniego (`hold` = skok na końcu odcinka). `EASE` eksportowane z `js/core/model.js`.
+- Oś czasu: klucze zaznaczonego klipu na pasku u dołu klipu – przeciąganie przesuwa wszystkie klucze w tym czasie (przyciąganie do głowicy, Shift = bez), prawy klik = menu dojścia / usuwanie (usunięcie ostatniego klucza zostawia wartość stałą).

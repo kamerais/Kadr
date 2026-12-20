@@ -7,7 +7,7 @@
 import { mediaRegistry } from '../core/media.js';
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { clipEnd } from '../core/model.js';
+import { clipEnd, sourceTimeAt, speedAt } from '../core/model.js';
 
 const SEEK_EPS = 1e-3;       // przesunięcie celu seeka, żeby nie trafić na granicę klatek
 const MAX_PER_MEDIA = 4;
@@ -179,7 +179,7 @@ export async function getPreviewFrame(mediaId, t, opts = {}) {
   const e = acquire(mediaId, opts.clipId ?? mediaId, target);
   if (!e) return null;
   const v = e.video;
-  const fps = opts.fps || 30, speed = opts.speed || 1;
+  const fps = opts.fps || 30, speed = Math.min(16, Math.max(0.0625, opts.speed || 1));
 
   if (mode === 'seek' || mode === 'preroll') {
     if (!v.paused) v.pause();
@@ -239,12 +239,12 @@ export async function prepareForPlayback(project, t) {
       const active = t >= c.start && t < clipEnd(c);
       const soon = c.start > t && c.start - t < 1.0;
       if (!active && !soon) continue;
-      const src = c.in + Math.max(0, t - c.start) * (c.speed || 1);
+      const src = sourceTimeAt(c, Math.max(0, t - c.start));
       const target = clampSrc(c.mediaId, src) + SEEK_EPS;
       const e = acquire(c.mediaId, c.id, target);
       if (!e) continue;
       e.video.pause();
-      e.video.playbackRate = c.speed || 1;
+      e.video.playbackRate = speedAt(c, Math.max(0, t - c.start));
       waits.push(e.loaded.then(() => seekTo(e, target)));
     }
   }

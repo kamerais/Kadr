@@ -8,9 +8,11 @@ import { button, segmented, contextMenu, confirmDialog, toast } from './widgets.
 import { getPoster, forgetThumbs } from './thumbs.js';
 import { dragState } from './timeline.js';
 import * as E from './edit.js';
+import { usesMedia } from '../core/compound.js';
+import { ensureToolsCss } from '../tools/css.js';
 import { decorateMediaThumb, proxyMenuItems, proxyToolbarButton } from '../proxy/ui.js';
 
-let root, grid, filter = 'all', sig = '';
+let root, grid, relinkBar, filter = 'all', sig = '';
 const fileInput = h('input', { type: 'file', multiple: true, accept: 'video/*,audio/*,image/*', style: { display: 'none' } });
 
 export function openImport() { fileInput.click(); }
@@ -34,18 +36,21 @@ export function renderMediaPanel(el) {
     segmented({ value: filter, onChange: v => { filter = v; sig = ''; refresh(); }, options: [
       { value: 'all', label: 'Wszystko' }, { value: 'video', icon: 'film', title: 'Wideo' },
       { value: 'audio', icon: 'music', title: 'Audio' }, { value: 'image', icon: 'image', title: 'Obrazy' }] }));
-  el.replaceChildren(head, h('div.panel-scroll', grid), fileInput);
+  ensureToolsCss();
+  relinkBar = h('div.media-relink-bar', { hidden: true });
+  el.replaceChildren(head, relinkBar, h('div.panel-scroll', grid), fileInput);
   sig = ''; refresh();
 }
 bus.on('project:changed', () => root?.isConnected && refresh());
 bus.on('media:added', () => root?.isConnected && refresh());
 
-function used(mediaId) { return store.project.tracks.some(t => t.clips.some(c => c.mediaId === mediaId)); }
+function used(mediaId) { return usesMedia(store.project, mediaId); }
 
 function refresh() {
   const media = store.project.media.filter(m => filter === 'all' || m.kind === filter);
   const s = filter + '|' + media.map(m => m.id + (mediaRegistry.get(m.id) ? '' : '!') + (used(m.id) ? 'u' : '')).join(',');
   if (s === sig) return; sig = s;
+  updateRelinkBar();
   if (!store.project.media.length) {
     grid.replaceChildren(h('div.media-empty', { on: { click: openImport } },
       h('div.media-empty-ic', icon('import', 26)),
@@ -94,6 +99,16 @@ function card(m) {
   return el;
 }
 
+// pasek „brakuje plików” – wskazanie folderu podpina wszystkie naraz (js/tools/archive.js)
+function updateRelinkBar() {
+  if (!relinkBar) return;
+  const miss = store.project.media.filter(m => !mediaRegistry.get(m.id)).length;
+  relinkBar.hidden = !miss;
+  if (!miss) return;
+  relinkBar.replaceChildren(icon('info', 14), h('span', `Brakuje ${miss} plik(ów)`),
+    button('Znajdź w folderze…', () => import('../tools/archive.js').then(m => m.relinkFromFolder()), { small: true, icon: 'folder' }));
+}
+
 function fakeWave(seed) {
   const c = h('canvas.media-wave', { width: 160, height: 90 });
   const g = c.getContext('2d');
@@ -121,6 +136,7 @@ async function removeMedia(m) {
   store.update(p => {
     p.media = p.media.filter(x => x.id !== m.id);
     for (const t of p.tracks) t.clips = t.clips.filter(c => c.mediaId !== m.id);
+    for (const k of Object.values(p.compounds || {})) for (const t of k.tracks) t.clips = t.clips.filter(c => c.mediaId !== m.id);
   }, 'media-remove');
   E.pruneSelection();
 }

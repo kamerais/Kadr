@@ -2,7 +2,7 @@
 // Przerysowanie zbierane przez requestAnimationFrame (rafBatch), więc zdarzenia z odtwarzania są tanie.
 import { store } from '../core/store.js';
 import { bus } from '../core/bus.js';
-import { clipEnd, projectDuration } from '../core/model.js';
+import { clipEnd, projectDuration, sourceTimeAt, speedAt, hasSpeedRamp, valueAt } from '../core/model.js';
 import { importFiles } from '../core/media.js';
 import { h, clamp, rafBatch, timecode, tcBase } from './util.js';
 import { icon } from './icons.js';
@@ -11,8 +11,12 @@ import { transport } from './transportctl.js';
 import { getStrip, stripFrameAt, onThumbs } from './thumbs.js';
 import { peaksFor, onPeaks, PEAKS_PER_SEC } from './waveforms.js';
 import * as E from './edit.js';
+import { MARKER_COLORS, markerHex, isChapter } from '../export/chapters.js';
 
 export const dragState = { payload: null }; // ustawiane przez bibliotekę mediów przy dragstart: {kind:'media', mediaId}
+/** Dodatkowe pozycje menu kontekstowego od innych modułów: clip(clip, track, t) / empty(t, track) → item[] (zob. js/ui/tools.js). */
+export const menuExtras = { clip: [], empty: [] };
+const extraItems = (list, ...args) => list.flatMap(fn => { try { return fn(...args) || []; } catch (e) { console.warn(e); return []; } });
 
 const RULER_H = 30, HEAD_W = 176, PAD_BOTTOM = 48;
 const TRACK_H = { video: 64, audio: 52 };
@@ -287,8 +291,11 @@ function draw() {
   // znaczniki – linie
   for (const m of p.markers || []) {
     const x = Math.round(t2x(m.t)) + .5; if (x < -1 || x > W + 1) continue;
-    ctx.strokeStyle = m.id === selectedMarker ? 'rgba(255,200,87,.75)' : 'rgba(255,200,87,.28)';
-    ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
+    const beat = m.kind === 'beat';
+    ctx.strokeStyle = beat ? (m.bar === 0 ? 'rgba(62,199,184,.3)' : 'rgba(62,199,184,.13)') : markerHex(m);
+    ctx.globalAlpha = beat ? 1 : m.id === selectedMarker ? .75 : .3;
+    ctx.setLineDash(beat ? [2, 5] : [3, 4]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
   }
   // linia przyciągania
   if (snapLine != null) {
@@ -348,16 +355,22 @@ function drawRuler({ major, minor }, fps) {
   ctx.font = `600 10.5px ${colors.font}`;
   for (const m of store.project.markers || []) {
     const x = Math.round(t2x(m.t)); if (x < -120 || x > W + 4) continue;
-    const on = m.id === selectedMarker;
-    ctx.fillStyle = colors.warn; ctx.globalAlpha = on ? 1 : .85;
+    const on = m.id === selectedMarker, mc = markerHex(m);
+    if (m.kind === 'beat' && !on) { // znacznik rytmu: mała kreska bez etykiety (może ich być kilkaset)
+      ctx.fillStyle = colors.accent2 || '#3ec7b8'; ctx.globalAlpha = m.bar === 0 ? .95 : .55;
+      ctx.fillRect(x - 1, m.bar === 0 ? 16 : 21, 2, m.bar === 0 ? 12 : 7); ctx.globalAlpha = 1;
+      continue;
+    }
+    ctx.fillStyle = mc; ctx.globalAlpha = on ? 1 : .85;
     ctx.beginPath(); ctx.moveTo(x - 5, 15); ctx.lineTo(x + 5, 15); ctx.lineTo(x + 5, 23); ctx.lineTo(x, 28); ctx.lineTo(x - 5, 23); ctx.closePath(); ctx.fill();
+    if (!isChapter(m)) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 3, 18, 6, 2); } // nie-rozdział: kreska w środku
     ctx.globalAlpha = 1;
     if (view.pps > 4 || on) {
       const label = fitText(m.label || '', 110);
       const tw = ctx.measureText(label).width;
-      ctx.fillStyle = on ? 'rgba(255,200,87,.95)' : 'rgba(255,200,87,.16)';
-      roundRect(x + 7, 16, tw + 10, 13, 3); ctx.fill();
-      ctx.fillStyle = on ? '#1a1406' : colors.warn; ctx.fillText(label, x + 12, 23);
+      ctx.fillStyle = mc; ctx.globalAlpha = on ? .95 : .16;
+      roundRect(x + 7, 16, tw + 10, 13, 3); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = on ? '#1a1406' : mc; ctx.fillText(label, x + 12, 23);
     }
   }
 }
@@ -378,6 +391,8 @@ function shade(hex, amt) { // amt -1..1
 }
 function clipColor(c, track) {
   if (c.type === 'template') return colors.template;
+  if (c.type === 'adjust') return '#8a6a2a';
+  if (c.type === 'compound') return '#4b5a78';
   return track.kind === 'audio' ? colors.audio : colors.video;
 }
 function clipLabel(c) {
@@ -404,7 +419,7 @@ function drawClip(c, r, x0, x1, selected) {
   ctx.save(); roundRect(x0 + .5, y, w - 1, hh, 5); ctx.clip();
   const media = c.mediaId ? store.project.media.find(m => m.id === c.mediaId) : null;
   const bodyY = y + 17, bodyH = hh - 17;
-  if (c.type === 'template') {
+  if (c.type === 'template' || c.type === 'adjust' || c.type === 'compound') {
     ctx.fillStyle = stripes; ctx.fillRect(cx0, y, cx1 - cx0, hh);
   } else if (media && media.kind !== 'audio' && r.track.kind === 'video' && w > 8 && bodyH > 12) {
     drawFilmstrip(c, media, x0, cx0, cx1, bodyY, bodyH);
@@ -439,7 +454,11 @@ function drawClip(c, r, x0, x1, selected) {
   ctx.font = `600 11px ${colors.font}`; ctx.textBaseline = 'middle';
   const badges = [];
   if (c.effects?.length) badges.push('fx ' + c.effects.length);
-  if (c.speed && c.speed !== 1) badges.push(c.speed + '×');
+  if (hasSpeedRamp(c)) badges.push('rampa');
+  else if (c.speed && c.speed !== 1) badges.push(+c.speed.toFixed(2) + '×');
+  if (c.stabilize?.enabled) badges.push('stab.');
+  if (c.type === 'compound') badges.push('zagnieżdż.');
+  if (c.bgRemove?.enabled) badges.push('bez tła');
   if (c.audio?.mute) badges.push('wycisz.');
   let tx = Math.max(x0, 0) + 7, avail = Math.min(x1, W) - tx - 6;
   ctx.font = `600 9.5px ${colors.font}`;
@@ -456,6 +475,7 @@ function drawClip(c, r, x0, x1, selected) {
   const label = fitText(clipLabel(c), avail);
   if (label) { ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillText(label, tx, y + 9); }
   // keyframe'y zaznaczonego klipu
+  drawGainLine(c, x0, y, hh);
   if (selected) drawKeyframes(c, x0, y, hh);
   ctx.restore();
   // obrys
@@ -475,10 +495,9 @@ function drawFilmstrip(c, media, x0, cx0, cx1, y, hh) {
   const st = getStrip(media.id);
   const tileW = Math.max(24, Math.round(hh * 16 / 9));
   const k0 = Math.floor((cx0 - x0) / tileW), k1 = Math.ceil((cx1 - x0) / tileW);
-  const speed = c.speed || 1;
   for (let k = Math.max(0, k0); k < k1; k++) {
     const tx = x0 + k * tileW;
-    const srcT = c.in + (k * tileW / view.pps) * speed;
+    const srcT = sourceTimeAt(c, k * tileW / view.pps);
     const fr = stripFrameAt(st, srcT);
     if (fr) { ctx.globalAlpha *= .92; ctx.drawImage(fr, tx, y, tileW, hh); ctx.globalAlpha /= .92; }
     else { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(tx, y, tileW - 1, hh); }
@@ -493,14 +512,17 @@ function drawWave(c, x0, cx0, cx1, y, hh, color, alpha) {
   if (!c.mediaId || hh < 4) return;
   const peaks = peaksFor(c.mediaId);
   if (!peaks || !peaks.length) return;
-  const speed = c.speed || 1, gain = Math.pow(10, (c.audio?.gainDb || 0) / 20);
+  const gain = Math.pow(10, (c.audio?.gainDb || 0) / 20);
   const mid = y + hh / 2, amp = hh / 2;
   const from = Math.max(cx0, x0), to = Math.min(cx1, x0 + c.duration * view.pps);
-  const perPx = PEAKS_PER_SEC * speed / view.pps;
+  const ramp = hasSpeedRamp(c);
+  let perPx = PEAKS_PER_SEC * (c.speed || 1) / view.pps;
   ctx.fillStyle = color; ctx.globalAlpha *= alpha;
   ctx.beginPath();
   for (let x = Math.floor(from); x < to; x += 1) {
-    const st = (c.in + (x - x0) / view.pps * speed) * PEAKS_PER_SEC;
+    const lt = (x - x0) / view.pps;
+    if (ramp) perPx = PEAKS_PER_SEC * speedAt(c, lt) / view.pps;
+    const st = sourceTimeAt(c, lt) * PEAKS_PER_SEC;
     let m = 0;
     const a = Math.floor(st), b = Math.max(a + 1, Math.floor(st + perPx));
     for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > m) m = peaks[i];
@@ -511,6 +533,18 @@ function drawWave(c, x0, cx0, cx1, y, hh, color, alpha) {
   ctx.globalAlpha /= alpha;
 }
 
+/** Linia głośności (klucze audio.gainDb) na klipie – jak „gumka” w innych edytorach. */
+function drawGainLine(c, x0, y, hh) {
+  const kf = c.keyframes?.['audio.gainDb'];
+  if (!kf?.length || hh < 14) return;
+  const yOf = db => y + 3 + (1 - (Math.max(-60, Math.min(12, db)) + 60) / 72) * (hh - 6);
+  const w = c.duration * view.pps, step = Math.max(2, 3);
+  ctx.strokeStyle = 'rgba(255,214,102,.95)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let px = 0; px <= w; px += step) { const v = valueAt(c, 'audio.gainDb', px / view.pps); px ? ctx.lineTo(x0 + px, yOf(v)) : ctx.moveTo(x0, yOf(v)); }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,214,102,1)';
+  for (const f of kf) { ctx.beginPath(); ctx.arc(x0 + f.t * view.pps, yOf(f.v), 2.5, 0, Math.PI * 2); ctx.fill(); }
+}
 function drawKeyframes(c, x0, y, hh) {
   const times = new Set();
   for (const arr of Object.values(c.keyframes || {})) for (const f of arr) times.add(Math.round(f.t * 1000) / 1000);
@@ -520,7 +554,7 @@ function drawKeyframes(c, x0, y, hh) {
   ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(x0, ky - 6, c.duration * view.pps, 12);
   for (const t of times) {
     const x = x0 + t * view.pps;
-    const on = Math.abs(t - local) < 0.5 / (store.project.fps || 30);
+    const on = Math.abs(t - local) < 0.5 / (store.project.fps || 30) || (kfDrag && kfDrag.clipId === c.id && Math.abs(t - kfDrag.cur) < 1e-3);
     ctx.fillStyle = on ? colors.accent : '#fff';
     ctx.beginPath(); ctx.moveTo(x, ky - 5); ctx.lineTo(x + 5, ky); ctx.lineTo(x, ky + 5); ctx.lineTo(x - 5, ky); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1; ctx.stroke();
@@ -559,12 +593,55 @@ function hitTest(x, y) {
     const c = r.track.clips[i];
     const x0 = t2x(c.start), x1 = t2x(clipEnd(c));
     if (x >= x0 - 2 && x <= x1 + 2) {
+      if (store.selection.includes(c.id)) {
+        const ky = r.y + 2 + r.h - 5 - 7;
+        if (Math.abs(y - ky) <= 7) for (const t of kfTimes(c)) if (Math.abs(x - (x0 + t * view.pps)) <= 6) return { area: 'clip', clip: c, row: r, edge: null, kfT: t };
+      }
       const ew = Math.min(EDGE_PX, (x1 - x0) / 3);
       const edge = x - x0 <= ew ? 'l' : x1 - x <= ew ? 'r' : null;
       return { area: 'clip', clip: c, row: r, edge };
     }
   }
   return { area: 'track', row: r, t: x2t(x) };
+}
+
+// ---------------- klucze animacji na osi ----------------
+let kfDrag = null; // {clipId, t0, cur, x0, moved}
+function kfTimes(c) {
+  const set = new Set();
+  for (const arr of Object.values(c.keyframes || {})) for (const f of arr) set.add(Math.round(f.t * 1000) / 1000);
+  return [...set];
+}
+const kfSame = (a, b) => Math.abs(a - b) < 1.5e-3;
+/** Przesuwa wszystkie klucze klipu z czasu `from` na `to` (wszystkie właściwości naraz). */
+function moveKeysAt(c, from, to) {
+  for (const k of Object.keys(c.keyframes || {})) {
+    const arr = c.keyframes[k];
+    const moving = arr.filter(f => kfSame(f.t, from));
+    if (!moving.length) continue;
+    const rest = arr.filter(f => !kfSame(f.t, from) && !kfSame(f.t, to));
+    c.keyframes[k] = [...rest, ...moving.map(f => ({ ...f, t: to }))].sort((a, b) => a.t - b.t);
+  }
+}
+const EASE_LABELS = [['linear', 'Liniowo'], ['easeInOut', 'Łagodnie (wejście i wyjście)'], ['easeIn', 'Rozpędzanie'], ['easeOut', 'Hamowanie'], ['hold', 'Skok (bez przejścia)']];
+function keyMenu(cx, cy, c, t) {
+  const id = c.id;
+  const cur = Object.values(c.keyframes || {}).flat().find(f => kfSame(f.t, t))?.ease || 'linear';
+  const setEase = ease => store.update(p => { const cc = E.trackOf(p, id)?.clips.find(x => x.id === id); for (const arr of Object.values(cc?.keyframes || {})) for (const f of arr) if (kfSame(f.t, t)) f.ease = ease; }, 'keyframe');
+  contextMenu(cx, cy, [
+    { label: 'Przejdź do klucza', icon: 'chevR', onClick: () => transport.seek(c.start + t) },
+    '-',
+    ...EASE_LABELS.map(([v, l]) => ({ label: (cur === v ? '✓ ' : '') + 'Dojście: ' + l, icon: 'diamond', onClick: () => setEase(v) })),
+    '-',
+    { label: 'Usuń klucze w tym miejscu', icon: 'trash', danger: true, onClick: () => store.update(p => {
+      const cc = E.trackOf(p, id)?.clips.find(x => x.id === id); if (!cc) return;
+      for (const k of Object.keys(cc.keyframes || {})) {
+        const v = valueAt(cc, k, t);
+        cc.keyframes[k] = cc.keyframes[k].filter(f => !kfSame(f.t, t));
+        if (!cc.keyframes[k].length) { delete cc.keyframes[k]; const parts = k.split('.'); let o = cc; for (const q of parts.slice(0, -1)) o = o[q] ||= {}; o[parts.at(-1)] = v; }
+      }
+    }, 'keyframe') },
+  ]);
 }
 
 function snapTargets(excludeIds) {
@@ -607,6 +684,12 @@ function onDown(e) {
       if (drag.wasPlaying) transport.pause();
       scrubTo(x, e.shiftKey);
     }
+    schedule(); return;
+  }
+  if (hit.area === 'clip' && hit.kfT != null && view.tool !== 'razor') {
+    if (hit.row.track.locked) { transport.seek(hit.clip.start + hit.kfT); drag = null; return; }
+    kfDrag = { clipId: hit.clip.id, t0: hit.kfT, cur: hit.kfT };
+    drag = { type: 'kf', x0: x, moved: false, clip: hit.clip };
     schedule(); return;
   }
   if (hit.area === 'clip') {
@@ -680,6 +763,18 @@ function onMove(e) {
       store.live(p => { const m = p.markers.find(m => m.id === drag.id); if (m) m.t = qf(t); });
       break;
     }
+    case 'kf': {
+      if (Math.abs(x - drag.x0) < 3 && !drag.moved) return;
+      const c0 = store.findClip(kfDrag.clipId)?.clip; if (!c0) return;
+      if (!drag.moved) { drag.moved = true; store.beginGesture(); }
+      let t = clamp(kfDrag.t0 + (x - drag.x0) / view.pps, 0, c0.duration);
+      if (!e.shiftKey) { const s2 = bestSnap([c0.start + t], [store.playhead]); if (s2) t = s2.t - c0.start; }
+      t = Math.round(qf(c0.start + t) * 1000) / 1000 - c0.start; t = Math.round(clamp(t, 0, c0.duration) * 1000) / 1000;
+      if (kfSame(t, kfDrag.cur)) return;
+      const from = kfDrag.cur; kfDrag.cur = t;
+      store.live(p => { const c = E.trackOf(p, kfDrag.clipId)?.clips.find(x => x.id === kfDrag.clipId); if (c) moveKeysAt(c, from, t); });
+      schedule(); break;
+    }
     case 'marquee': {
       drag.x1 = x; drag.y1 = y;
       if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 4) return;
@@ -718,13 +813,12 @@ function trimMove(x, fps) {
   if (!drag.started) { if (Math.abs(x - drag.x0) < 2) return; drag.started = true; store.beginGesture(); }
   const dt = (x - drag.x0) / view.pps;
   const maxSrc = E.maxSourceDur(store.project, o);
-  const speed = o.speed || 1;
   snapLine = null;
   if (drag.edge === 'l') {
     let ns = o.start + dt;
     const s = bestSnap([ns], drag.targets); if (s) { ns = s.t; snapLine = s.t; }
     ns = qf(ns);
-    const srcBound = (oc, ms) => isFinite(ms) ? oc.start - oc.in / (oc.speed || 1) : -Infinity;
+    const srcBound = (oc, ms) => isFinite(ms) ? oc.start - oc.in / speedAt(oc, 0) : -Infinity;
     let minStart = Math.max(drag.prevEnd, srcBound(o, maxSrc), 0);
     for (const q of drag.partners) minStart = Math.max(minStart, srcBound(q.orig, E.maxSourceDur(store.project, q.orig)));
     ns = clamp(ns, minStart, clipEnd(o) - fd);
@@ -803,6 +897,11 @@ function onUp(e) {
     } else if (d.click) store.select(d.group);
   }
   if (d.type === 'trim' && d.started) endGesture();
+  if (d.type === 'kf') {
+    if (d.moved) endGesture();
+    else { if (!store.selection.includes(d.clip.id)) store.select([d.clip.id]); transport.seek(d.clip.start + kfDrag.t0); }
+    kfDrag = null;
+  }
   if (d.type === 'marker' && d.moved) { store.live(p => p.markers.sort((a, b) => a.t - b.t)); endGesture(); }
   if (d.type === 'marker' && !d.moved) transport.seek(d.t0);
   const { x, y } = local(e); updateHover(x, y);
@@ -813,7 +912,8 @@ function endGesture() { store.commitGesture(); bus.emit('project:changed', { rea
 export function cancelDrag() {
   if (!drag) return false;
   const started = drag.started || drag.moved;
-  const isGesture = ['move', 'trim', 'marker'].includes(drag.type);
+  const isGesture = ['move', 'trim', 'marker', 'kf'].includes(drag.type);
+  kfDrag = null;
   drag = null; snapLine = null; canvas.classList.remove('grabbing');
   if (started && isGesture) { store.commitGesture(); store.undo(); store.redoStack.pop(); }
   schedule(); return true;
@@ -825,6 +925,7 @@ function updateHover(x, y) {
   let cur = 'default';
   if (view.tool === 'razor' && hit.area === 'clip') cur = 'crosshair';
   else if (nh?.edge && !hit.row.track.locked) cur = 'ew-resize';
+  else if (hit.area === 'clip' && hit.kfT != null) cur = 'ew-resize';
   else if (hit.area === 'clip') cur = hit.row.track.locked ? 'not-allowed' : 'grab';
   else if (hit.area === 'ruler') cur = hit.marker ? 'pointer' : 'text';
   canvas.style.cursor = cur;
@@ -856,9 +957,13 @@ function onContext(e) {
     contextMenu(e.clientX, e.clientY, [
       { label: 'Zmień etykietę', icon: 'edit', onClick: () => editMarker(hit.marker) },
       { label: 'Przejdź do znacznika', icon: 'chevR', onClick: () => transport.seek(hit.marker.t) },
+      { label: isChapter(hit.marker) ? 'Nie traktuj jako rozdział YouTube' : 'Traktuj jako rozdział YouTube', icon: 'check', onClick: () => E.updateMarker(hit.marker.id, { chapter: !isChapter(hit.marker) }) },
+      '-',
+      ...MARKER_COLORS.map(c => ({ label: (hit.marker.color || 'yellow') === c.id ? `${c.label} ✓` : c.label, icon: 'marker', color: c.hex, onClick: () => E.updateMarker(hit.marker.id, { color: c.id }) })),
       '-', { label: 'Usuń znacznik', icon: 'trash', danger: true, onClick: () => E.removeMarker(hit.marker.id) }]);
     return;
   }
+  if (hit.area === 'clip' && hit.kfT != null) { keyMenu(e.clientX, e.clientY, hit.clip, hit.kfT); return; }
   if (hit.area === 'clip') {
     const c = hit.clip;
     if (!store.selection.includes(c.id)) store.select(e.altKey ? [c.id] : E.withLinked(store.project, [c.id]));
@@ -867,11 +972,14 @@ function onContext(e) {
       { label: 'Podziel tutaj', icon: 'razor', disabled: locked, onClick: () => E.splitClip(c.id, t) },
       { label: 'Podziel w głowicy', icon: 'split', shortcut: 'S', disabled: locked, onClick: () => timeline.split() },
       { label: 'Duplikuj', icon: 'duplicate', shortcut: 'Ctrl+D', disabled: locked, onClick: () => E.duplicateClips() },
-      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'crossfade') },
+      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'przenikanie') },
       c.link ? { label: 'Odłącz obraz od dźwięku', icon: 'link', disabled: locked, onClick: () => E.unlinkClips([c.id]) } : null,
       E.canLink(store.project, store.selection) ? { label: 'Połącz obraz z dźwiękiem', icon: 'link', onClick: () => E.linkClips(store.selection) } : null,
+      hit.row.track.kind === 'video' && E.mediaOf(store.project, c)?.kind === 'video' ? { label: 'Wykryj ujęcia i podziel…', icon: 'razor', disabled: locked, onClick: () => import('../tools/shots.js').then(m => m.openShotDetection(c)) } : null,
+      hit.row.track.kind === 'video' && c.type === 'media' && E.mediaOf(store.project, c)?.kind !== 'audio' ? { label: 'Dopasuj kolor do innego ujęcia…', icon: 'sparkles', onClick: () => import('../tools/colormatch.js').then(m => m.openColorMatch(store.selection)) } : null,
       E.canExtractAudio(store.project, c.id) ? { label: 'Wyodrębnij dźwięk na ścieżkę audio', icon: 'wave', disabled: locked, onClick: () => E.extractAudio(c.id) } : null,
       c.mediaId && !(hit.row.track.kind === 'video' && c.audio?.detached) ? { label: c.audio?.mute ? 'Włącz dźwięk klipu' : 'Wycisz klip', icon: c.audio?.mute ? 'speaker' : 'speakerOff', onClick: () => store.update(p => { const f = E.trackOf(p, c.id).clips.find(k => k.id === c.id); f.audio.mute = !f.audio.mute; }, 'clip-mute') } : null,
+      ...extraItems(menuExtras.clip, c, hit.row.track, t),
       { label: 'Zmień nazwę', icon: 'edit', onClick: async () => { const n = await promptDialog('Nazwa klipu', 'Nazwa', clipLabel(c)); if (n != null) store.update(p => { E.trackOf(p, c.id).clips.find(k => k.id === c.id).name = n; }, 'clip-rename'); } },
       '-',
       { label: 'Usuń', icon: 'trash', shortcut: 'Del', danger: true, disabled: locked, onClick: () => E.deleteClips(store.selection, false) },
@@ -882,6 +990,7 @@ function onContext(e) {
   contextMenu(e.clientX, e.clientY, [
     { label: 'Dodaj znacznik tutaj', icon: 'marker', onClick: () => { selectedMarker = E.addMarker(t); } },
     { label: 'Przesuń głowicę tutaj', icon: 'chevR', onClick: () => transport.seek(t) },
+    ...extraItems(menuExtras.empty, t, hitTrack(y)),
     '-',
     { label: 'Dodaj ścieżkę wideo', icon: 'film', onClick: () => E.addTrack('video') },
     { label: 'Dodaj ścieżkę audio', icon: 'wave', onClick: () => E.addTrack('audio') },

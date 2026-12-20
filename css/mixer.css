@@ -1,0 +1,36 @@
+/* Mikser ścieżek – rozszerzenia: panorama, EQ/kompresor ścieżki, mierniki stereo, edytor kanału (js/audio/trackmixer.js). */
+.tmx-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.tmx-scroll .tmx-body { flex: none; height: 330px; }
+.tmx-name { border: 0; background: none; padding: 2px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--text-0); }
+.tmx-name span { overflow: hidden; text-overflow: ellipsis; }
+.tmx-name:hover { background: var(--bg-3); }
+.tmx-name.static { cursor: default; }
+.tmx-name.static:hover { background: none; }
+.tmx-strip.sel { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2) inset; }
+.tmx-strip { width: 92px; }
+.tmx-fxrow { display: flex; gap: 4px; }
+.tmx-fx { height: 18px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg-1); color: var(--text-2); font: 700 9.5px var(--mono); letter-spacing: .04em; cursor: pointer; }
+.tmx-fx:hover { color: var(--text-0); }
+.tmx-fx.on { color: #071a18; background: var(--accent-2); border-color: var(--accent-2); }
+.tmx-panbox { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
+.tmx-pan { width: 100%; height: 12px; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: ew-resize; }
+.tmx-pan::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: #0b0c0f; box-shadow: inset 0 0 0 1px #2a2e37; }
+.tmx-pan::-webkit-slider-thumb { -webkit-appearance: none; width: 9px; height: 11px; margin-top: -4px; border-radius: 2px; background: #c9ccd3; border: 1px solid #0d0e11; }
+.tmx-pan-val { font: 9.5px var(--mono); color: var(--text-2); }
+.tmx-meter { width: 12px; }
+.tmx-gr { width: 3px; height: calc(100% - 18px); margin: 9px 0; border-radius: 1px; background: #0b0c0f; }
+.tmx-detail { flex: none; padding: 0 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.tmx-detail-empty { display: flex; align-items: center; gap: 7px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--radius-sm); color: var(--text-2); font-size: 12px; }
+.tmx-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tmx-detail-head strong { font-size: 12.5px; margin-right: auto; }
+.tmx-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.tmx-preset { height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-1); font-size: 11px; cursor: pointer; }
+.tmx-preset:hover { border-color: var(--accent-2); color: var(--text-0); }
+.tmx-sec { padding: 10px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.tmx-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-1); }
+.tmx-sec-head .k-toggle, .tmx-sec-head > div { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.tmx-eqcurve { width: 100%; height: 110px; border-radius: 6px; display: block; }
+.tmx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; }
+.tmx-comp.off { opacity: .5; }
+.tmx-grwrap { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-2); }
+.tmx-grbig { flex: 1; height: 16px; border-radius: 4px; display: block; }
