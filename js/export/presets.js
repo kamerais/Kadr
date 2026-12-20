@@ -7,7 +7,7 @@ export const DEFAULT_PRESET_ID = 'youtube-1080p';
 // Na procesorze zwykle działają H.264, VP9 i AV1 (H.265 tylko sprzętowo). Wybór GPU/CPU: Ustawienia → Renderowanie.
 export const CODECS = [
   { id: 'h264', label: 'H.264', mediabunnyCodec: 'avc', short: 'H.264' },
-  { id: 'hevc', label: 'H.265 / HEVC', mediabunnyCodec: 'hevc', short: 'H.265' },
+  { id: 'hevc', label: 'H.265', mediabunnyCodec: 'hevc', short: 'H.265' },
   { id: 'av1', label: 'AV1', mediabunnyCodec: 'av1', short: 'AV1' },
   { id: 'vp9', label: 'VP9', mediabunnyCodec: 'vp9', short: 'VP9' },
 ];

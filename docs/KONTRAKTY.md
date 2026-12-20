@@ -89,6 +89,22 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
+## Moduły 0.4 – udostępnianie
+### Ustawienia aplikacji – `js/settings/*`, `css/themes.css`
+- `prefs.js`: `prefs` (localStorage `kadr.prefs`: theme, custom, lang, encoder, updates, tutorialDone), `setPrefs(patch)` → zdarzenie `prefs:changed {keys, prefs}`.
+- Okno: `bus.emit('ui:app-settings', {section?})` albo Ctrl/Cmd+, (sekcje: look, lang, render, updates, presets, help).
+- Motyw: `<html data-theme="dark|light|custom">`; własny motyw ustawia tokeny CSS w `style` na `<html>`. Po zmianie zdarzenie `ui:theme` – kto rysuje na canvasie kolorami z tokenów, niech je wtedy przeczyta ponownie (oś czasu tak robi).
+  **Nowe kolory w CSS: tylko przez tokeny** (`--bg-*`, `--text-*`, `--line`, `--accent*`). Wpisany na sztywno ciemny kolor zepsuje motyw jasny.
+- Koder: `encoderMode()` w `js/settings/encoder.js` ('auto' | 'gpu' | 'cpu'); `codecSupport()` w eksporcie już go uwzględnia (`mode`, `supported`, `hardware`). `rawCodecSupport()` – surowe możliwości. `detectGpu()` – {vendor: nvidia|amd|intel|apple|software|other, encoder}.
+- Presety do pliku `.kadrpreset`: `js/settings/bundle.js`. Automatycznie trafiają tam localStorage `kadr.*` (bez kluczy z `key|token|secret` w nazwie) i każdy magazyn IndexedDB poza `kv, files, projects, proxies, versions` – nowy magazyn presetów (np. `luts`) jest eksportowany sam. Własny rodzaj: `registerPresetKind({id, label, export: async () => dane, import: async dane => {}, restart?})`.
+- Samouczek: `startTour()` / `showWelcome()` w `tutorial.js`; kroki wskazują `#left-panel, #viewer, #timeline, #inspector, #pagebar, #topbar .k-btn-primary, [data-kadr-settings]`.
+### Języki – `js/i18n/*`
+- Teksty w kodzie piszemy po polsku; tłumacz podmienia je w DOM wg `js/i18n/<kod>.js`. **Nowy tekst w UI → dopisz tłumaczenie do `js/i18n/en.js`** (`npm run i18n` pokazuje brakujące). Szczegóły: `docs/TLUMACZENIA.md`.
+### Powłoka desktopowa – `electron/*`
+- `electron/updater.cjs` – aktualizacje z GitHub Releases (`docs/AKTUALIZACJE.md`); `kadrDesktop.updates.*` w preload.
+- `kadr-desktop.json` w katalogu danych: `gpuDisabled` (tryb zgodności – `app.disableHardwareAcceleration()`), `lang` (menu), `bg`.
+- macOS: menu aplikacji z Edycją (kopiuj/wklej w polach), Cmd+, → Ustawienia; budowanie: `docs/MAC.md`.
+
 ## Testy
 Lokalnie: `cd /root/edytor-web && python3 serve.py 5173 --no-browser &`, Playwright z `/usr/bin/google-chrome` (`--use-angle=swiftshader --enable-unsafe-swiftshader`).
 Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AAC), `music.mp3`.

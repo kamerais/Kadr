@@ -14,7 +14,7 @@ const lowerThird = {
     { key: 'name', label: 'Imię i nazwisko', type: 'text', default: 'Anna Kowalska' },
     { key: 'role', label: 'Funkcja / opis', type: 'text', default: 'Operatorka kamery · Kadr Studio' },
     { key: 'accent', label: 'Kolor akcentu', type: 'color', default: A },
-    { key: 'side', label: 'Strona', type: 'select', default: 'lewo', options: [{ value: 'lewo', label: 'Lewa' }, { value: 'prawo', label: 'Prawa' }] },
+    { key: 'side', label: 'Położenie', type: 'select', default: 'lewo', options: [{ value: 'lewo', label: 'Lewa' }, { value: 'prawo', label: 'Prawa' }] },
   ],
   draw(ctx, { t, duration, w, h, params: p }) {
     const U = unit(w, h), V = isVertical(w, h);

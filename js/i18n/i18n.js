@@ -57,8 +57,8 @@ function translateCore(key, depth) {
 
 function compile(dict) {
   exact = new Map(); patterns = []; cache.clear(); missing.clear();
-  for (const [k, v] of Object.entries(dict)) {
-    if (v == null) continue;
+  for (let [k, v] of Object.entries(dict)) {
+    if (v == null) { if (!/\{\d+\}/.test(k)) continue; v = k; } // wzorzec bez zmian – tłumaczymy tylko wstawki
     if (!/\{\d+\}/.test(k)) { exact.set(k, v); continue; }
     // {0}…{n} w kluczu → grupy; kolejność w tłumaczeniu może być inna
     const order = {}; let g = 0;

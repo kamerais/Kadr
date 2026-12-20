@@ -85,11 +85,11 @@ function renderSection({ rerender }) {
   const gpuBox = h('div.kset-box', 'Sprawdzam kartę graficzną…');
   const supBox = h('div.kset-box', 'Sprawdzam kodery…');
   detectGpu().then(g => {
-    gpuBox.replaceChildren(
+    gpuBox.replaceChildren(...[
       h('strong', g.vendor === 'software' ? 'Brak sprzętowej karty graficznej' : `${g.label}${g.renderer ? ' · ' + g.renderer : ''}`),
       h('br'),
       g.encoder ? `Sprzętowy koder wideo tej karty: ${g.encoder}.` : 'Ta karta nie ma rozpoznanego kodera wideo – eksport pójdzie na procesorze.',
-      g.devices?.length > 1 ? h('div', { style: { marginTop: '6px', color: 'var(--text-2)' } }, 'Wykryte karty: ' + g.devices.map(d => `${d.vendor.toUpperCase()}${d.active ? ' (aktywna)' : ''}`).join(', ')) : null);
+      g.devices?.length > 1 ? h('div', { style: { marginTop: '6px', color: 'var(--text-2)' } }, 'Wykryte karty: ' + g.devices.map(d => `${d.vendor.toUpperCase()}${d.active ? ' (aktywna)' : ''}`).join(', ')) : null].filter(Boolean));
   });
   import('../export/exporter.js').then(async ({ rawCodecSupport }) => {
     const { CODECS } = await import('../export/presets.js');
@@ -210,5 +210,5 @@ const RENDER = { look: lookSection, lang: langSection, render: renderSection, up
 // Skrót Ctrl+, (Cmd+, na Macu) – jak w większości aplikacji
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === ',' && !document.querySelector('#modal-root .k-backdrop')) { e.preventDefault(); openAppSettings(); }
-});
+}, true); // faza przechwytywania – pola tekstowe zatrzymują propagację klawiszy
 bus.on('ui:app-settings', ({ section } = {}) => openAppSettings(section));

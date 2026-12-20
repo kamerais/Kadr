@@ -18,6 +18,11 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Karta streamera (styl Twitch i styl Kick): awatar, nick, plakietka „NA ŻYWO”, tytuł, kategoria, widzowie, rosnąca liczba obserwujących i wyskakujące „+1 … obserwuje”.
 - Bez logo i nazw platform; zdjęcia i liczby podaje użytkownik (import z profilu nie jest możliwy bez logowania i łamałby regulamin serwisów).
 
+## Zrobione (0.4 – udostępnianie)
+- Ustawienia aplikacji (Ctrl/Cmd+,): motyw ciemny, jasny i własne kolory; język polski / angielski (rozszerzalny); wybór kodera: automatycznie, karta graficzna (NVENC / AMF / Quick Sync / VideoToolbox) albo procesor (H.264, VP9, AV1), tryb zgodności bez akceleracji GPU; aktualizacje z GitHub Releases; eksport/import presetów do pliku .kadrpreset; samouczek.
+- Okno powitalne przy pierwszym uruchomieniu (język + motyw) i wycieczka po interfejsie.
+- macOS i Linux: konfiguracja electron-builder (dmg/zip arm64 + x64, AppImage), menu aplikacji na Macu, `Kadr.command`; opis podpisu i Gatekeepera w docs/MAC.md.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):

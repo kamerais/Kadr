@@ -917,7 +917,7 @@ export default {
   "Start odtwarzania (s)": "Playback start (s)",
   "Stałe przycięcie – przesuń suwakiem, jeśli trzeba.": "Fixed crop – move the slider if needed.",
   "Stałe przycięcie, przesunięcie suwakiem": "Fixed crop, offset with the slider",
-  "Strona": "Side",
+  "Strona": "Page",
   "Strona wideo 3D": "3D video page",
   "Strony": "Pages",
   "Strony pracy": "Work pages",
