@@ -20,7 +20,7 @@
 //  confirmDialog(title, text, okLabel='OK', {danger}) → Promise<boolean>
 //  promptDialog(title, label, value='') → Promise<string|null>
 //  toast(text, {kind:'info'|'ok'|'warn'|'error', ms=2600})
-//  contextMenu(x, y, items:[{label, icon?, shortcut?, danger?, disabled?, onClick} | '-'])
+//  contextMenu(x, y, items:[{label, icon?, color? (kolor ikony), shortcut?, danger?, disabled?, onClick} | '-'])
 //  storeGesture(mutate(project, v)) → {onStart, onInput, onCommit} – gotowe podpięcie suwaka pod store
 //      (beginGesture → live → commitGesture + 'project:changed' {reason:'gesture'}).
 import { h, clamp, fmtNum } from './util.js';
@@ -225,7 +225,7 @@ export function contextMenu(x, y, items) {
   for (const it of items) {
     if (it === '-') { menu.append(h('div.k-menu-sep')); continue; }
     const b = h('button.k-menu-item', { type: 'button', disabled: !!it.disabled, role: 'menuitem' },
-      h('span.k-menu-ic', it.icon ? icon(it.icon, 15) : null), h('span.k-menu-label', it.label), it.shortcut && h('kbd', it.shortcut));
+      h('span.k-menu-ic', { style: it.color ? { color: it.color } : null }, it.icon ? icon(it.icon, 15) : null), h('span.k-menu-label', it.label), it.shortcut && h('kbd', it.shortcut));
     if (it.danger) b.classList.add('danger');
     b.addEventListener('click', () => { close(); it.onClick?.(); });
     menu.append(b);

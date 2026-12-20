@@ -1,7 +1,10 @@
 // Składanie klatki projektu w czasie t: zbiera źródła aktywnych klipów (podgląd lub dokładne) i woła kompozytor.
 import { store } from '../core/store.js';
-import { activeVideoClips, clipEnd } from '../core/model.js';
+import { activeVideoClips, clipEnd, sourceTimeAt, speedAt } from '../core/model.js';
+import { compoundOf, subProject, MAX_NEST_DEPTH } from '../core/compound.js';
+import { matteFor } from '../bg/engine.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
+import { preloadProjectLuts } from '../fx/lut.js';
 import { getPreviewFrame, getExactFrame, beginFrame, endFrame, getImageSync, loadImage } from './frameSource.js';
 
 let previewComp = null;
@@ -73,6 +76,16 @@ function drawTemplate(clip, localT, W, H, cacheName, underlay = null) {
  */
 async function sourceFor(project, clip, localT, mode, ctx) {
   const W = project.width, H = project.height;
+  // warstwa korekcyjna: bez własnego obrazu – kompozytor stosuje jej kolor/efekty do tego, co pod nią
+  if (clip.type === 'adjust') return { adjust: true, width: W, height: H };
+  // klip zagnieżdżony: warstwy jego osi w czasie wewnętrznym (składane przez kompozytor do osobnego bufora)
+  if (clip.type === 'compound') {
+    const comp = compoundOf(project, clip);
+    if (!comp || (ctx.depth || 0) >= MAX_NEST_DEPTH) return null;
+    const innerT = (clip.in || 0) + Math.max(0, localT) * (clip.speed || 1);
+    const g = await gather(subProject(project, comp), innerT, mode, { closers: ctx.closers, mediaUse: ctx.mediaUse, depth: (ctx.depth || 0) + 1 }, true);
+    return { nested: g.layers, width: W, height: H, key: 'n' + clip.id };
+  }
   if (clip.type === 'template') {
     const def = templates()[clip.templateId];
     if (def && mode !== 'play') {
@@ -85,20 +98,22 @@ async function sourceFor(project, clip, localT, mode, ctx) {
   if (!clip.mediaId) return null;
   const m = project.media.find(x => x.id === clip.mediaId);
   if (!m || m.kind === 'audio') return null;
-  const srcT = (clip.in || 0) + Math.max(0, localT) * (clip.speed || 1);
+  const srcT = sourceTimeAt(clip, Math.max(0, localT));
   if (mode === 'exact') {
     // osobny strumień dekodowania tylko gdy to samo medium występuje w tej klatce ponownie
     const n = ctx.mediaUse.get(clip.mediaId) || 0; ctx.mediaUse.set(clip.mediaId, n + 1);
     const f = await getExactFrame(clip.mediaId, srcT, { slot: n ? clip.id : '' });
     if (f && !f.static) ctx.closers.push(f);
     if (f && m.kind === 'video') f.opaque = true;
+    if (f && clip.bgRemove?.enabled) f.matte = await matteFor(clip, f, srcT, 'exact');
     return f;
   }
   const f = await getPreviewFrame(clip.mediaId, srcT, {
     clipId: clip.id, mode: mode === 'play' ? (ctx.hold ? 'hold' : 'play') : 'seek',
-    speed: clip.speed || 1, fps: project.fps,
+    speed: speedAt(clip, Math.max(0, localT)), fps: project.fps,
   });
   if (f && m.kind === 'video') f.opaque = true;
+  if (f && clip.bgRemove?.enabled) { const mt = await matteFor(clip, f, srcT, mode === 'play' ? 'play' : 'seek'); return mt ? { ...f, matte: mt } : f; }
   return f;
 }
 
@@ -156,7 +171,7 @@ function resolveTemplates(layers) {
 }
 
 /** Zbiera warstwy klatki (bez rysowania). */
-async function gather(project, t, mode) {
+async function gather(project, t, mode, parentCtx = null, nested = false) {
   const fps = project.fps || 30;
   const act = activeVideoClips(project, t);
   const plans = [];
@@ -165,7 +180,7 @@ async function gather(project, t, mode) {
     const localT = t - clip.start;
     const tr = clip.transitionIn;
     let trans = null;
-    if (tr && tr.duration > 0 && localT < tr.duration) {
+    if (tr && tr.duration > 0 && localT < tr.duration && clip.type !== 'adjust') {
       const prev = prevClipOnTrack(track, clip, fps);
       let from = null;
       if (prev) {
@@ -178,7 +193,7 @@ async function gather(project, t, mode) {
     }
     plans.push({ clip, localT, trans, ti: project.tracks.indexOf(track) });
   }
-  const ctx = { closers: [], mediaUse: new Map() };
+  const ctx = parentCtx || { closers: [], mediaUse: new Map(), depth: 0 };
   const layers = [];
   const jobs = [];
   for (const p of plans) {
@@ -191,7 +206,7 @@ async function gather(project, t, mode) {
       if (f) {
         const FL = { clip: f.clip, localT: f.localT, src: null };
         L.transition.from = FL;
-        jobs.push(sourceFor(project, f.clip, f.localT, mode, { ...ctx, hold: f.hold, closers: ctx.closers, mediaUse: ctx.mediaUse })
+        jobs.push(sourceFor(project, f.clip, f.localT, mode, { ...ctx, hold: f.hold })
           .then(s => { FL.src = s; }));
       }
     }
@@ -199,13 +214,14 @@ async function gather(project, t, mode) {
   }
   await Promise.all(jobs);
   resolveTemplates(layers);
-  if (mode === 'play') prerollUpcoming(project, t);
+  if (mode === 'play' && !nested) prerollUpcoming(project, t);
   return { layers, closers: ctx.closers };
 }
 
 /** Wspólne: zbiera źródła i rysuje kompozytorem. */
 async function renderWith(comp, project, t, mode) {
   await loadRegistries();
+  if (mode === 'exact') await preloadProjectLuts(project); // eksport: LUT-y muszą być gotowe przed pierwszą klatką
   if (mode !== 'exact') beginFrame();
   let g;
   try { g = await gather(project, t, mode); }

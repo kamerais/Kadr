@@ -6,6 +6,8 @@
 import { store } from '../core/store.js';
 import { h } from '../ui/util.js';
 import { modal, button, toast } from '../ui/widgets.js';
+import { projectDuration } from '../core/model.js';
+import { buildChapters } from '../export/chapters.js';
 
 const YT = () => window.kadrDesktop?.youtube || null;
 const CATEGORIES = [[22, 'Ludzie i blogi'], [19, 'Podróże i wydarzenia'], [24, 'Rozrywka'], [27, 'Edukacja'], [28, 'Nauka i technika'], [26, 'Poradniki i styl'], [20, 'Gry'], [10, 'Muzyka'], [17, 'Sport'], [2, 'Motoryzacja'], [1, 'Film i animacja'], [23, 'Komedia'], [25, 'Wiadomości i polityka'], [15, 'Zwierzęta'], [29, 'Organizacje non-profit']];
@@ -13,15 +15,10 @@ const PRIVACY = [['private', 'Prywatny'], ['unlisted', 'Niepubliczny (z linkiem)
 const CHUNK = 8 * 1024 * 1024; // wielokrotność 256 KiB – wymóg wysyłki wznawialnej
 const lsKey = () => 'kadr.yt.meta.' + store.project.id;
 
-/** Rozdziały YouTube ze znaczników projektu: pierwszy 00:00, co najmniej 3, każdy ≥ 10 s. */
+/** Rozdziały YouTube ze znaczników projektu (wspólna logika z eksportem – js/export/chapters.js). */
 export function chaptersFromMarkers(project = store.project) {
-  const ms = (project.markers || []).filter(m => m.t >= 0).sort((a, b) => a.t - b.t);
-  const fmt = t => { t = Math.floor(t); const hh = Math.floor(t / 3600), mm = Math.floor(t / 60) % 60, ss = t % 60; const p2 = n => String(n).padStart(2, '0'); return (hh ? hh + ':' + p2(mm) : p2(mm)) + ':' + p2(ss); };
-  const list = [];
-  if (!ms.length || ms[0].t >= 1) list.push({ t: 0, label: 'Wstęp' });
-  for (const m of ms) { if (list.length && m.t - list[list.length - 1].t < 10) continue; list.push({ t: list.length ? m.t : 0, label: m.label || 'Rozdział' }); }
-  if (list.length < 3) return { text: '', ok: false, count: list.length };
-  return { text: list.map(c => `${fmt(c.t)} ${c.label}`).join('\n'), ok: true, count: list.length };
+  const r = buildChapters(project.markers || [], { to: projectDuration(project) });
+  return { text: r.text, ok: r.ok, count: r.chapters.length, problem: r.problems.find(x => x.level === 'error')?.text || '' };
 }
 
 async function frameThumbnail() {
@@ -65,7 +62,7 @@ export function openYouTubeDialog({ blob = null, fileName = '' } = {}) {
   const ch = chaptersFromMarkers();
   const chBtn = button('Dodaj rozdziały ze znaczników', () => {
     const c = chaptersFromMarkers();
-    if (!c.ok) { toast('Potrzebne są co najmniej 3 znaczniki (klawisz M) odległe o ≥ 10 s', { kind: 'warn', ms: 4000 }); return; }
+    if (!c.ok) { toast(c.problem || 'Potrzebne są co najmniej 3 znaczniki rozdziałów (klawisz M) odległe o ≥ 10 s', { kind: 'warn', ms: 5000 }); return; }
     st.description = (st.description.replace(/\n*(?:^|\n)(?:\d{1,2}:)?\d{2}:\d{2} .*(?:\n(?:\d{1,2}:)?\d{2}:\d{2} .*)*\s*$/, '').trim() + '\n\n' + c.text).trim();
     descIn.value = st.description; persist();
   }, { small: true, icon: 'marker', title: ch.ok ? `${ch.count} rozdziałów z nazw znaczników` : 'Dodaj znaczniki na osi czasu, nazwij je – staną się rozdziałami' });

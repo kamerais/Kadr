@@ -5,6 +5,8 @@ import { PRESETS, CODECS, FPS_OPTIONS, RESOLUTIONS, DEFAULT_PRESET_ID, getPreset
 import { exportVideo, codecSupport, pickAudioCodec } from './exporter.js';
 import { mixer } from '../audio/mixer.js';
 import { ensureExportCss } from './style.js';
+import { buildChapters, isChapter } from './chapters.js';
+import { LOUDNESS_TARGETS, TRUE_PEAK_CEILING, loudnessTargetForPreset, fmtLufs } from '../audio/loudness.js';
 import { FIT_MODES, aspectDiffers, defaultFit, analyzeReframe, sampleThumbs, createFitter, drawSafeZones, subtitleOverlay, hasFaceDetector } from './reframe.js';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -64,6 +66,8 @@ export function openExportDialog(opts = {}) {
     exporting: false,
     fitChoice: null, offset: 0, safe: true,   // dopasowanie kadru (null = domyślne dla proporcji)
     batch: false, picked: new Set(),          // eksport kilku platform naraz
+    chapters: null,                           // rozdziały YouTube ze znaczników (null = automatycznie wg presetu)
+    loud: localStorage.getItem('kadr.export.loudness') || 'platform', // normalizacja głośności (LOUDNESS_TARGETS)
   };
   const sel = selectionRange();
   if (sel) { st.from = sel.from; st.to = sel.to; }
@@ -102,6 +106,7 @@ export function openExportDialog(opts = {}) {
         <div class="kx-field"><span>Bitrate <em class="kx-rec"></em></span>
           <div class="kx-inline kx-bitrate"><input type="range" min="1" max="120" step="0.5" data-k="br"><input type="number" class="kx-input kx-num" min="1" max="200" step="0.5" data-k="brn"><span class="kx-unit">Mb/s</span></div>
         </div>
+        <label class="kx-field"><span>Głośność <em class="kx-loud-note"></em></span><select class="kx-input" data-k="loud"></select></label>
         <div class="kx-field"><span>Zakres</span>
           <div class="kx-seg" data-k="range">
             <button type="button" data-v="all">Całość</button><button type="button" data-v="part">Od – do</button>
@@ -110,6 +115,11 @@ export function openExportDialog(opts = {}) {
             <label class="kx-field"><span>Od</span><input type="text" class="kx-input kx-tc" data-k="from"></label>
             <label class="kx-field"><span>Do</span><input type="text" class="kx-input kx-tc" data-k="to"></label>
           </div>
+        </div>
+        <div class="kx-field kx-chapbox"><span>Rozdziały YouTube <em class="kx-chap-note"></em></span>
+          <label class="kx-check"><input type="checkbox" data-k="chap"> Rozdziały YouTube ze znaczników – po eksporcie zapisz listę (.txt) i skopiuj do schowka</label>
+          <pre class="kx-chap-pre"></pre>
+          <ul class="kx-chap-probs"></ul>
         </div>
         <div class="kx-summary"></div>
         <div class="kx-hints" aria-live="polite"></div>
@@ -209,6 +219,27 @@ export function openExportDialog(opts = {}) {
   const offIn = q('off');
   offIn.addEventListener('input', () => { st.offset = (parseInt(offIn.value, 10) || 0) / 100; drawStrip(); });
   $('[data-act="off0"]').addEventListener('click', () => { st.offset = 0; offIn.value = 0; drawStrip(); });
+  // Rozdziały YouTube
+  const chapIn = q('chap');
+  chapIn.addEventListener('change', () => { st.chapters = chapIn.checked; sync(); });
+  const hasChapterMarkers = () => (project.markers || []).some(isChapter);
+  const isYouTubeLong = id => { const p = getPreset(id); return p?.platform === 'YouTube' && !p.vertical; };
+  /** Czy rozdziały są włączone (domyślnie: preset YouTube poziomy i są znaczniki-rozdziały). */
+  const chaptersOn = () => hasChapterMarkers() && (st.chapters ?? (st.batch ? [...st.picked].some(isYouTubeLong) : isYouTubeLong(st.presetId)));
+  const chapterResult = () => { const [a, b] = currentRange(); return buildChapters(project.markers, { from: a, to: b, autoIntro: localStorage.getItem('kadr.chapters.intro') !== '0' }); };
+  /** Zapis i kopia listy rozdziałów po eksporcie. dir – folder (eksport wielu platform), jeśli wybrany. */
+  async function deliverChapters(baseName, dir = null) {
+    if (!chaptersOn()) return '';
+    const res = chapterResult();
+    if (!res.text) return '';
+    const name = `${baseName} - rozdzialy.txt`, blob = new Blob([res.text + '\n'], { type: 'text/plain;charset=utf-8' });
+    let saved = false;
+    if (dir) { try { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); saved = true; } catch (e) { console.warn('[export] zapis rozdziałów', e); } }
+    if (!saved) download(blob, name);
+    let copied = false;
+    try { await navigator.clipboard.writeText(res.text); copied = true; } catch { /* brak dostępu do schowka (np. okno bez fokusu) */ }
+    return ` Rozdziały YouTube: <b>${esc(name)}</b>${copied ? ' (skopiowane do schowka)' : ''}${res.ok ? '' : ' – <span class="kx-chap-warn">nie spełniają zasad YouTube</span>'}.`;
+  }
   const safeIn = q('safe'); safeIn.checked = st.safe;
   safeIn.addEventListener('change', () => { st.safe = safeIn.checked; drawStrip(); });
 
@@ -265,6 +296,18 @@ export function openExportDialog(opts = {}) {
       dlg.classList.toggle('kx-show-offset', mode === 'auto' || mode === 'center');
       $('.kx-fit-note').textContent = `${project.width}×${project.height} → ${tg.w}×${tg.h}${st.batch ? ' · ' + tg.label : ''}`;
       offIn.value = Math.round(st.offset * 100);
+    }
+    // rozdziały YouTube
+    const hasChap = hasChapterMarkers();
+    dlg.classList.toggle('kx-show-chap', hasChap);
+    if (hasChap) {
+      const on = chaptersOn();
+      chapIn.checked = on;
+      dlg.classList.toggle('kx-chap-on', on);
+      const res = chapterResult();
+      $('.kx-chap-note').textContent = res.chapters.length ? `${res.chapters.length} · ${res.ok ? 'gotowe do opisu' : 'do poprawy'}` : '';
+      $('.kx-chap-pre').textContent = res.text || 'Brak znaczników w zakresie eksportu.';
+      $('.kx-chap-probs').innerHTML = res.problems.map(p => `<li class="${p.level}">${esc(p.text)}</li>`).join('');
     }
     renderHints(len);
     scheduleStrip();
@@ -398,7 +441,24 @@ export function openExportDialog(opts = {}) {
   const prog = $('.kx-progress'), fill = $('.kx-fill'), pct = $('.kx-pct'), phase = $('.kx-phase'), eta = $('.kx-eta'), msg = $('.kx-msg');
   const goBtn = $('[data-act="go"]'), closeBtn = $('[data-act="close"]');
 
-  const phaseText = p => p.phase === 'analyze' ? `Analiza kadru… ${Math.floor((p.sub || 0) * 100)}%` : p.phase === 'audio' ? 'Miksowanie dźwięku…' : p.phase === 'video' ? `Klatka ${p.frame} / ${p.total}${p.fps ? ` · ${p.fps.toFixed(1).replace('.', ',')} kl/s` : ''}${p.hardware ? ' · GPU' : ''}` : p.phase === 'finalize' ? 'Zapisywanie pliku…' : p.phase === 'done' ? 'Gotowe' : 'Przygotowanie…';
+  const phaseText = p => p.phase === 'analyze' ? `Analiza kadru… ${Math.floor((p.sub || 0) * 100)}%` : p.phase === 'audio' ? (p.loudness ? 'Normalizacja głośności…' : 'Miksowanie dźwięku…') : p.phase === 'video' ? `Klatka ${p.frame} / ${p.total}${p.fps ? ` · ${p.fps.toFixed(1).replace('.', ',')} kl/s` : ''}${p.hardware ? ' · GPU' : ''}` : p.phase === 'finalize' ? 'Zapisywanie pliku…' : p.phase === 'done' ? 'Gotowe' : 'Przygotowanie…';
+
+  // ── Normalizacja głośności
+  const loudSel = q('loud');
+  for (const t of LOUDNESS_TARGETS) { const o = h('option', '', esc(t.label)); o.value = t.id; loudSel.append(o); }
+  loudSel.value = LOUDNESS_TARGETS.some(t => t.id === st.loud) ? st.loud : 'platform';
+  loudSel.addEventListener('change', () => { st.loud = loudSel.value; localStorage.setItem('kadr.export.loudness', st.loud); syncLoud(); });
+  function loudnessFor(preset) {
+    if (st.loud === 'off') return null;
+    const t = st.loud === 'platform' ? loudnessTargetForPreset(preset) : LOUDNESS_TARGETS.find(x => x.id === st.loud)?.lufs;
+    return Number.isFinite(t) ? { target: t, truePeak: TRUE_PEAK_CEILING } : null;
+  }
+  function syncLoud() {
+    const l = loudnessFor(getPreset(st.presetId));
+    $('.kx-loud-note').textContent = l ? `${String(l.target).replace('-', '−')} LUFS, szczyty do ${String(TRUE_PEAK_CEILING).replace('-', '−')} dBTP` : 'bez zmian';
+  }
+  syncLoud();
+  dlg.addEventListener('click', e => { if (e.target.closest('.kx-preset')) setTimeout(syncLoud); });
 
   async function startExport() {
     if (st.exporting) return;
@@ -420,7 +480,7 @@ export function openExportDialog(opts = {}) {
     try {
       const blob = await exportVideo({
         width: st.width, height: st.height, fps: st.fps, codec: st.codec, bitrate: st.bitrate, from, to,
-        fit: fitFor(st.width, st.height), offsetX: st.offset,
+        fit: fitFor(st.width, st.height), offsetX: st.offset, loudness: loudnessFor(getPreset(st.presetId)),
         signal: ctrl.signal, renderFrame: opts.renderFrame,
         onProgress: p => {
           fill.style.width = `${(p.progress * 100).toFixed(1)}%`;
@@ -440,7 +500,10 @@ export function openExportDialog(opts = {}) {
       fill.style.width = '100%'; pct.textContent = '100%';
       phase.textContent = `Gotowe – ${fmtSize(blob.size)} w ${fmtDur(info.seconds)}`;
       eta.textContent = '';
-      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button> <button type="button" class="kx-link" data-act="yt">Wyślij na YouTube…</button>`);
+      const chapMsg = await deliverChapters(safeName(st.name));
+      const ld = info.loudness, lufs = v => fmtLufs(v);
+      const loudTxt = ld && !ld.silent ? ` Głośność ${lufs(ld.before.integrated)} → ${lufs(ld.after.integrated)} LUFS${ld.limited ? `, limiter do ${ld.maxReductionDb.toFixed(1).replace('.', ',')} dB` : ''}${ld.capped ? ' (wzmocnienie ograniczone do +24 dB – materiał bardzo cichy)' : ''}.` : '';
+      showMsg('ok', `Zapisano <b>${esc(saved ? handle.name : fileName)}</b>${saved ? '' : ' (pobieranie)'}. ${info.hardware ? 'Kodowanie sprzętowe.' : 'Kodowanie programowe.'}${loudTxt}${chapMsg} <button type="button" class="kx-link" data-act="again">Pobierz ponownie</button> <button type="button" class="kx-link" data-act="yt">Wyślij na YouTube…</button>`);
       msg.querySelector('[data-act="again"]')?.addEventListener('click', () => download(lastBlob, lastName));
       msg.querySelector('[data-act="yt"]')?.addEventListener('click', () => import('../youtube/dialog.js').then(m => m.openYouTubeDialog({ blob: lastBlob, fileName: lastName })));
       dlg.dispatchEvent(new CustomEvent('kadr:exported', { detail: { blob }, bubbles: true }));
@@ -489,7 +552,7 @@ export function openExportDialog(opts = {}) {
       try {
         const blob = await exportVideo({
           width: p.width, height: p.height, fps: st.fps, codec, bitrate: recommendedBitrate(p.width, p.height, st.fps, codec), from, to,
-          fit: fitFor(p.width, p.height), offsetX: st.offset, signal: ctrl.signal, renderFrame: opts.renderFrame,
+          fit: fitFor(p.width, p.height), offsetX: st.offset, loudness: loudnessFor(p), signal: ctrl.signal, renderFrame: opts.renderFrame,
           onProgress: x => {
             bar.style.width = `${(x.progress * 100).toFixed(1)}%`;
             stEl.textContent = x.phase === 'analyze' ? `kadr ${Math.floor((x.sub || 0) * 100)}%` : `${Math.floor(x.progress * 100)}%`;
@@ -515,7 +578,8 @@ export function openExportDialog(opts = {}) {
     closeBtn.textContent = 'Zamknij';
     phase.textContent = aborted ? 'Przerwano' : 'Gotowe';
     if (!aborted) { fill.style.width = '100%'; pct.textContent = '100%'; }
-    showMsg(failed.length || aborted ? 'warn' : 'ok', `Zapisano ${done.length} z ${list.length} plików${dir ? ` w folderze <b>${esc(dir.name)}</b>` : ' (pobieranie)'}.` + (failed.length ? ` Błąd: ${esc(failed.join(', '))}.` : ''));
+    const chapMsg = done.length && !aborted ? await deliverChapters(safeName(st.name), dir) : '';
+    showMsg(failed.length || aborted ? 'warn' : 'ok', `Zapisano ${done.length} z ${list.length} plików${dir ? ` w folderze <b>${esc(dir.name)}</b>` : ' (pobieranie)'}.` + (failed.length ? ` Błąd: ${esc(failed.join(', '))}.` : '') + chapMsg);
     sync();
   }
 
@@ -540,7 +604,7 @@ export function openExportDialog(opts = {}) {
 
   sync();
   requestAnimationFrame(() => { overlay.classList.add('in'); goBtn.focus(); });
-  openInstance = { close, focus: () => goBtn.focus(), element: dlg, start: startExport, state: st, sync };
+  openInstance = { close, focus: () => goBtn.focus(), element: dlg, start: startExport, state: st, sync, chapters: () => (chaptersOn() ? chapterResult() : null) };
   return openInstance;
 }
 
