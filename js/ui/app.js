@@ -155,9 +155,10 @@ function buildTopbar(el, caps) {
       button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' }),
       button('Archiwum', e => { const r = e.currentTarget.getBoundingClientRect(); import('../tools/archive.js').then(m => contextMenu(r.left, r.bottom + 4, m.archiveMenuItems())); }, { variant: 'ghost', icon: 'folder', title: 'Zbierz wszystkie pliki projektu do jednego folderu / podłącz przeniesione pliki' })),
     h('div.tb-divider'),
-    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' })),
+    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' }), appSettingsButton()),
     h('div.tb-divider'),
     h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
+    queueButton(),
     exportB);
   const upd = () => {
     if (document.activeElement !== nameIn) nameIn.value = store.project.name;
@@ -166,6 +167,12 @@ function buildTopbar(el, caps) {
     document.title = `${store.project.name} – Kadr`;
   };
   bus.on('project:changed', rafBatch(upd)); upd();
+}
+/** Ustawienia aplikacji (język, motyw, renderowanie, aktualizacje, presety) – js/settings. */
+function appSettingsButton() {
+  const b = iconButton('sliders', () => bus.emit('ui:app-settings', {}), { title: 'Ustawienia aplikacji (Ctrl+,)' });
+  b.dataset.kadrSettings = '';
+  return b;
 }
 async function openExport() {
   const m = await tryImport('../export/dialog.js');

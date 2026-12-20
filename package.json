@@ -2,13 +2,16 @@
   "name": "kadr",
   "productName": "Kadr",
   "version": "0.1.0",
-  "description": "Kadr – edytor wideo (WebCodecs + WebGL2)",
+  "description": "Kadr – edytor wideo (WebCodecs + WebGL2) dla Windows, macOS i Linuksa",
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis portable",
-    "dist:dir": "electron-builder --win dir"
+    "dist:dir": "electron-builder --win dir",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "dist:linux": "electron-builder --linux AppImage --x64",
+    "i18n": "node dev/i18n-extract.mjs en"
   },
   "devDependencies": {
     "electron": "45.8.1",
@@ -26,7 +29,8 @@
       "js/**",
       "vendor/**",
       "electron/**",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "win": {
       "target": [
@@ -45,10 +49,55 @@
     },
     "portable": {
       "artifactName": "Kadr-${version}-portable.exe"
-    }
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "artifactName": "Kadr-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Kadr może nagrywać z kamery, jeśli o to poprosisz.",
+        "NSMicrophoneUsageDescription": "Kadr może nagrywać lektora z mikrofonu, jeśli o to poprosisz."
+      }
+    },
+    "dmg": {
+      "title": "Kadr ${version}",
+      "artifactName": "Kadr-${version}-mac-${arch}.dmg"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "artifactName": "Kadr-${version}-linux-${arch}.${ext}"
+    },
+    "publish": null
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/kamerais/kadr.git"
+  },
+  "kadr": {
+    "updateRepo": "kamerais/kadr"
   }
 }

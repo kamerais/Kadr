@@ -3,6 +3,7 @@ import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { PRESETS, CODECS, FPS_OPTIONS, RESOLUTIONS, DEFAULT_PRESET_ID, getPreset, recommendedBitrate } from './presets.js';
 import { exportVideo, codecSupport, pickAudioCodec } from './exporter.js';
+import { gpuEncoderName } from '../settings/encoder.js';
 import { mixer } from '../audio/mixer.js';
 import { ensureExportCss } from './style.js';
 import { buildChapters, isChapter } from './chapters.js';
@@ -134,6 +135,7 @@ export function openExportDialog(opts = {}) {
     <footer class="kx-foot">
       <span class="kx-foot-info"></span>
       <button type="button" class="kx-btn kx-ghost" data-act="close">Anuluj</button>
+      <button type="button" class="kx-btn kx-ghost kx-queue-btn" data-act="queue" title="Dodaj do kolejki renderowania i montuj dalej – pliki wyrenderują się po kolei w tle">Do kolejki</button>
       <button type="button" class="kx-btn kx-primary" data-act="go">Eksportuj</button>
     </footer>`;
   root.append(overlay);
@@ -280,6 +282,7 @@ export function openExportDialog(opts = {}) {
       <div><b>${fmtDur(len)}</b><span>${formatTC(a, project.fps)} → ${formatTC(b, project.fps)}</span></div>
       <div><b>≈ ${fmtSize(size)}</b><span>szacowany rozmiar</span></div>`;
     $('.kx-foot-info').textContent = len > 0 ? `${Math.round(len * st.fps)} klatek` : 'Oś czasu jest pusta';
+    if ($('[data-act="queue"]')) $('[data-act="queue"]').disabled = st.exporting || !(currentRange()[1] - currentRange()[0] > 0) || (st.batch && !st.picked.size);
     $('[data-act="go"]').disabled = st.exporting || !(len > 0) || (st.batch && !st.picked.size);
     // tryb wielu platform
     dlg.classList.toggle('kx-batch', st.batch);
@@ -422,11 +425,14 @@ export function openExportDialog(opts = {}) {
     let html;
     if (!cur.supported) {
       html = `<span class="kx-dot no"></span>${codecLabel} nie jest obsługiwany w ${st.width}×${st.height} w tej przeglądarce.` +
-        (st.codec === 'hevc' ? ' HEVC wymaga Chrome/Edge na Windows ze sprzętowym koderem (np. NVENC w RTX). <button type="button" class="kx-link" data-act="to264">Użyj H.264</button>' : '');
+        (cur.mode === 'cpu' ? ' Wybrano kodowanie na procesorze (Ustawienia → Renderowanie).' : cur.mode === 'gpu' ? ' Wybrano kodowanie tylko na karcie graficznej (Ustawienia → Renderowanie).' : '') +
+        (st.codec !== 'h264' ? (st.codec === 'hevc' ? ' HEVC wymaga sprzętowego kodera w karcie graficznej (NVIDIA, AMD, Intel) albo Maca.' : '') + ' <button type="button" class="kx-link" data-act="to264">Użyj H.264</button>' : '');
     } else if (cur.hardware) {
-      html = `<span class="kx-dot hw"></span>Koder sprzętowy (GPU / NVENC) dostępny dla ${codecLabel}.`;
+      html = `<span class="kx-dot hw"></span>Koder sprzętowy (karta graficzna${gpuEncoderName() ? ' – ' + gpuEncoderName() : ''}) dostępny dla ${codecLabel}.`;
     } else {
-      html = `<span class="kx-dot sw"></span>${codecLabel}: koder programowy – eksport zadziała, ale wolniej.`;
+      html = cur.mode === 'cpu'
+        ? `<span class="kx-dot sw"></span>${codecLabel}: kodowanie na procesorze (Ustawienia → Renderowanie).`
+        : `<span class="kx-dot sw"></span>${codecLabel}: koder programowy (procesor) – eksport zadziała, ale wolniej.`;
     }
     html += ` <span class="kx-audio">Dźwięk: ${audio ? (audio === 'aac' ? 'AAC 192 kb/s' : 'Opus 192 kb/s (brak AAC)') : 'brak kodera audio'}${mixer.hasAudio(...currentRange()) ? '' : ' · projekt bez dźwięku'}</span>`;
     box.innerHTML = html;
@@ -546,7 +552,7 @@ export function openExportDialog(opts = {}) {
       const p = list[i], row = rows[i], bar = row.querySelector('i'), stEl = row.querySelector('.kx-q-st');
       row.className = 'run'; stEl.textContent = '0%';
       let codec = st.codec;
-      if (codec === 'hevc' && !(await codecSupport('hevc', p.width, p.height, Math.round(st.fps), recommendedBitrate(p.width, p.height, st.fps, 'hevc'))).supported) codec = 'h264';
+      if (codec !== 'h264' && !(await codecSupport(codec, p.width, p.height, Math.round(st.fps), recommendedBitrate(p.width, p.height, st.fps, codec))).supported) codec = 'h264';
       const fileName = `${safeName(st.name)} - ${safeName(p.label)}.mp4`;
       try {
         const blob = await exportVideo({
@@ -599,6 +605,27 @@ export function openExportDialog(opts = {}) {
   $('.kx-x').addEventListener('click', close);
   closeBtn.addEventListener('click', close);
   goBtn.addEventListener('click', startExport);
+  // ── Kolejka renderowania: migawka projektu + ustawienia; render w tle, okno można zamknąć
+  const queueBtn = $('[data-act="queue"]');
+  queueBtn.addEventListener('click', async () => {
+    if (st.exporting) return;
+    const Q = await import('./queue.js');
+    const [from, to] = currentRange();
+    const list = st.batch ? PRESETS.filter(p => st.picked.has(p.id) && p.id !== 'custom') : [null];
+    for (const p of list) {
+      const W = p ? p.width : st.width, H = p ? p.height : st.height;
+      const codec = st.codec;
+      Q.enqueue({
+        label: p ? p.label : `${W}×${H}`,
+        fileName: p ? `${safeName(st.name)} - ${safeName(p.label)}.mp4` : safeName(st.name) + '.mp4',
+        opts: { width: W, height: H, fps: st.fps, codec, bitrate: p ? recommendedBitrate(W, H, st.fps, codec) : st.bitrate, from, to, fit: fitFor(W, H), offsetX: st.offset, loudness: loudnessFor(p || getPreset(st.presetId)) },
+      });
+    }
+    const n = Q.pending().length;
+    showMsg('ok', `Dodano do kolejki (${list.length}). W kolejce: <b>${n}</b>. <button type="button" class="kx-link" data-act="qstart">Renderuj kolejkę teraz</button> · <button type="button" class="kx-link" data-act="qopen">Pokaż kolejkę</button>`);
+    msg.querySelector('[data-act="qstart"]')?.addEventListener('click', async () => { if (await Q.startQueue()) { close(); Q.openQueueDialog(); } });
+    msg.querySelector('[data-act="qopen"]')?.addEventListener('click', () => { close(); Q.openQueueDialog(); });
+  });
   overlay.addEventListener('pointerdown', e => { if (e.target === overlay && !st.exporting) close(); });
 
   sync();

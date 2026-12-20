@@ -3,7 +3,9 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 
 !define APPNAME "Kadr"
-!define VERSION "0.1.0"
+!ifndef VERSION
+  !define VERSION "0.1.0" ; makensis -DVERSION=0.2.0 build/installer.nsi
+!endif
 !define SRC "../release/win-unpacked"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\pl.kadr.editor"
 

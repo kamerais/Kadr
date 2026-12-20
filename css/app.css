@@ -157,7 +157,7 @@ body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select:
 .viewer-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; color: var(--text-1); }
 .viewer-empty > * { pointer-events: auto; }
 .viewer-empty strong { font-size: 16px; color: var(--text-0); }
-.viewer-empty span { font-size: 12.5px; color: var(--text-2); max-width: 300px; margin-bottom: 8px; }
+.viewer-empty > span { font-size: 12.5px; color: var(--text-2); max-width: 300px; margin-bottom: 8px; }
 .viewer-empty-ic { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; color: var(--accent); background: linear-gradient(160deg, var(--bg-3), var(--bg-1)); border: 1px solid var(--line); box-shadow: var(--shadow); margin-bottom: 6px; }
 
 /* transport */

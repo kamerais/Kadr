@@ -36,6 +36,17 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Warstwy korekcyjne (kolor i efekty na wszystko pod spodem) i klipy zagnieżdżone (zagnieźdź / rozwiń, z obrazem i dźwiękiem).
 - Usuwanie tła bez green screena – OPCJONALNE, domyślnie wyłączone, lokalnie na GPU (MODNet albo BiRefNet lite), bez API.
 - Własne skróty klawiszowe + układy jak w Premiere Pro i DaVinci Resolve.
+## Zrobione (0.4, cz. 2)
+- Śledzenie ruchu: zaznaczasz obiekt na podglądzie, Kadr śledzi go w obie strony; tekst, grafika, maska albo rozmycie obszaru jadą za nim („Rozmyj obiekt”, „Etykieta przy obiekcie”).
+- Green screen: pipeta i automatyczne wykrycie koloru tła, podgląd maski, zawężenie krawędzi; maska rysowana punktami (gładka, wtapianie, odwrócenie).
+- Multikamera do podcastów i wywiadów: synchronizacja nagrań po dźwięku, siatka kamer, przełączanie 1–9 na żywo, auto-montaż wg mówiącego.
+- Pakiet belek i tytułów z edycją tekstu dwuklikiem na podglądzie.
+- Kolejka renderowania: kilka eksportów po kolei w tle, z migawką projektu.
+
+## Zrobione (0.4 – udostępnianie)
+- Ustawienia aplikacji (Ctrl/Cmd+,): motyw ciemny, jasny i własne kolory; język polski / angielski (rozszerzalny); wybór kodera: automatycznie, karta graficzna (NVENC / AMF / Quick Sync / VideoToolbox) albo procesor (H.264, VP9, AV1), tryb zgodności bez akceleracji GPU; aktualizacje z GitHub Releases; eksport/import presetów do pliku .kadrpreset; samouczek.
+- Okno powitalne przy pierwszym uruchomieniu (język + motyw) i wycieczka po interfejsie.
+- macOS i Linux: konfiguracja electron-builder (dmg/zip arm64 + x64, AppImage), menu aplikacji na Macu, `Kadr.command`; opis podpisu i Gatekeepera w docs/MAC.md.
 
 ## Zrobione (0.4 – nagrywanie, dźwięki, podgląd)
 - Lektor z mikrofonu prosto na oś czasu (ścieżka „Lektor”, odliczanie, duble z odsłuchem i wyborem), nagrywanie ekranu + kamerki (osobne pliki, kamerka jako okienko w rogu, dźwięk komputera i mikrofon).
@@ -52,3 +63,4 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
   Grafiki na ekranie możliwie neutralne językowo; tekst z dokumentów → przetłumaczone napisy.
 - Maski rysowane, śledzenie obiektu (np. rozmycie osoby).
 - Edycja zawartości zagnieżdżenia bez rozwijania (osobna oś czasu w zakładce).
+- LUT-y (.cube).
