@@ -37,6 +37,13 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Usuwanie tła bez green screena – OPCJONALNE, domyślnie wyłączone, lokalnie na GPU (MODNet albo BiRefNet lite), bez API.
 - Własne skróty klawiszowe + układy jak w Premiere Pro i DaVinci Resolve.
 
+## Zrobione (0.4 – nagrywanie, dźwięki, podgląd)
+- Lektor z mikrofonu prosto na oś czasu (ścieżka „Lektor”, odliczanie, duble z odsłuchem i wyborem), nagrywanie ekranu + kamerki (osobne pliki, kamerka jako okienko w rogu, dźwięk komputera i mikrofon).
+- Biblioteka darmowych dźwięków: wbudowane efekty CC0, Wikimedia Commons, Freesound (własny darmowy klucz); tylko licencje dozwolone w filmach z reklamami, podziękowania do opisu.
+- Strefy interfejsu TikTok / Reels / Shorts na podglądzie, podgląd przed/po (podział), efekty retro (8 mm, CRT, drgające RGB, przeciek światła, artefakty kompresji + looki).
+- Kosze, tagi i oceny gwiazdkowe w panelu mediów.
+- Generator miniatur YouTube – dodatek, domyślnie wyłączony.
+
 ## Później
 - Reżyser AI (`js/ai/director.js`): transkrypcja + opisy klatek → plan montażu (lista operacji, cofalna Ctrl+Z).
 - Dubbing – OPCJONALNY, domyślnie wyłączony (przełącznik w ustawieniach projektu):

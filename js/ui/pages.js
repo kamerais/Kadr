@@ -6,6 +6,7 @@ import { DEFAULT_COLOR } from '../core/model.js';
 import { h } from './util.js';
 import { icon } from './icons.js';
 import { toast } from './widgets.js';
+import { thumbnailEnabled } from '../thumbnail/maker.js';
 
 /**
  * left: zakładki lewego panelu na tej stronie (pierwsza domyślna), [] = panel ukryty
@@ -52,6 +53,7 @@ export function buildPageBar(el, { onSwitch, getPage, onExport }) {
     actions.replaceChildren(...pageActions(cur.id));
   };
   bus.on('ui:page', sync);
+  bus.on('thumbnail:toggle', sync);
   sync();
 }
 
@@ -74,6 +76,9 @@ function pageActions(id) {
   ];
   if (id === 'audio') return [
     act('speaker', 'Zeruj mikser', () => store.update(p => { for (const t of p.tracks) { t.gainDb = 0; t.solo = false; } }, 'mixer-reset'), 'Głośność wszystkich ścieżek na 0 dB, wyłącz solo'),
+  ];
+  if ((id === 'graphics' || id === 'edit') && thumbnailEnabled()) return [
+    act('thumbnail', 'Miniatura', () => import('../thumbnail/maker.js').then(m => m.openThumbnailMaker()), 'Miniatura YouTube z klatki w głowicy (dodatek – wyłączysz w Ustawieniach projektu)'),
   ];
   if (id === 'cut') return [
     act('split', 'Podziel', () => window.__kadrUI?.timeline?.split(), 'Podziel w głowicy (S)'),

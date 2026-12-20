@@ -116,3 +116,11 @@
 .sd-credits { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-1); }
 .sd-credits span { flex: 1; }
 .sd-credits-text { width: 100%; font: 11.5px var(--mono); margin-top: 8px; }
+
+/* ───────── miniatura YouTube (dodatek) ───────── */
+.th-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 16px; max-height: 72vh; }
+.th-preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.th-canvas { width: 100%; aspect-ratio: 16/9; border-radius: 8px; background: #000; box-shadow: 0 0 0 1px var(--line); }
+.th-tools { display: flex; align-items: center; gap: 10px; }
+.th-side { overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.th-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }

@@ -166,3 +166,6 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 - Dozwolone licencje: CC0, domena publiczna, CC BY (`classifyLicense`); NC/ND/SA są odrzucane – utwory nadają się do filmów z reklamami.
 - Media z biblioteki mają `license {itemId, code, attribution, url, title, author, source, pageUrl}`; `creditsText(media)` składa podziękowania do opisu; po eksporcie dialog pokazuje przypomnienie (`kadr:exported`).
 - Pobieranie: Electron `kadrDesktop.fetchRemote(url)` (proces główny, tylko wikimedia.org / freesound.org), przeglądarka: `fetch` CORS, zapasowo `serve.py` → `/remote?url=` (te same hosty).
+### Miniatura YouTube – `js/thumbnail/maker.js` (OPCJONALNA, domyślnie wyłączona)
+- Włącznik w Ustawieniach projektu → Dodatki (`localStorage['kadr.thumbnail.enabled']`, zdarzenie `thumbnail:toggle`); przycisk „Miniatura” na stronach Montaż i Grafika.
+- `drawThumbnail(ctx, frame, opts)` – 1280×720: klatka z głowicy (`renderAt(t, {exact:true})`), tytuł z obrysem/akcentem, przyciemnienie, ramka; zapis JPG/PNG.
