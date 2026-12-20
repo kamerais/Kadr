@@ -53,6 +53,7 @@ function build() {
       h('div.home-brand', h('span.tb-logo', icon('logo', 22)), h('div', h('strong', 'Kadr'), h('span', 'Projekty'))),
       h('div.tb-spacer'),
       button('Otwórz plik projektu…', () => openProject(), { variant: 'ghost', icon: 'open', title: 'Otwórz plik .kadr.json z dysku' }),
+      button('Ustawienia', () => bus.emit('ui:app-settings', {}), { variant: 'ghost', icon: 'sliders', title: 'Ustawienia aplikacji: język, motyw, renderowanie, aktualizacje (Ctrl+,)' }),
       closeB),
     h('div.home-body',
       h('aside.home-new',

@@ -151,7 +151,7 @@ function buildTopbar(el, caps) {
       button('Zapisz', () => saveProject(), { variant: 'ghost', icon: 'save', title: 'Zapisz projekt (Ctrl+S)' }),
       button('Historia', () => openHistoryDialog(), { variant: 'ghost', icon: 'clock', title: 'Historia wersji – przywróć wcześniejszy stan (Ctrl+Alt+S zapisuje wersję)' })),
     h('div.tb-divider'),
-    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' })),
+    h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe' }), appSettingsButton()),
     h('div.tb-divider'),
     h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
     exportB);
@@ -162,6 +162,12 @@ function buildTopbar(el, caps) {
     document.title = `${store.project.name} – Kadr`;
   };
   bus.on('project:changed', rafBatch(upd)); upd();
+}
+/** Ustawienia aplikacji (język, motyw, renderowanie, aktualizacje, presety) – js/settings. */
+function appSettingsButton() {
+  const b = iconButton('sliders', () => bus.emit('ui:app-settings', {}), { title: 'Ustawienia aplikacji (Ctrl+,)' });
+  b.dataset.kadrSettings = '';
+  return b;
 }
 async function openExport() {
   const m = await tryImport('../export/dialog.js');

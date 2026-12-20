@@ -3,6 +3,7 @@ import { store } from '../core/store.js';
 import { projectDuration, clipEnd } from '../core/model.js';
 import { PRESETS, CODECS, FPS_OPTIONS, RESOLUTIONS, DEFAULT_PRESET_ID, getPreset, recommendedBitrate } from './presets.js';
 import { exportVideo, codecSupport, pickAudioCodec } from './exporter.js';
+import { gpuEncoderName } from '../settings/encoder.js';
 import { mixer } from '../audio/mixer.js';
 import { ensureExportCss } from './style.js';
 import { FIT_MODES, aspectDiffers, defaultFit, analyzeReframe, sampleThumbs, createFitter, drawSafeZones, subtitleOverlay, hasFaceDetector } from './reframe.js';
@@ -379,11 +380,14 @@ export function openExportDialog(opts = {}) {
     let html;
     if (!cur.supported) {
       html = `<span class="kx-dot no"></span>${codecLabel} nie jest obsługiwany w ${st.width}×${st.height} w tej przeglądarce.` +
-        (st.codec === 'hevc' ? ' HEVC wymaga Chrome/Edge na Windows ze sprzętowym koderem (np. NVENC w RTX). <button type="button" class="kx-link" data-act="to264">Użyj H.264</button>' : '');
+        (cur.mode === 'cpu' ? ' Wybrano kodowanie na procesorze (Ustawienia → Renderowanie).' : cur.mode === 'gpu' ? ' Wybrano kodowanie tylko na karcie graficznej (Ustawienia → Renderowanie).' : '') +
+        (st.codec !== 'h264' ? (st.codec === 'hevc' ? ' HEVC wymaga sprzętowego kodera w karcie graficznej (NVIDIA, AMD, Intel) albo Maca.' : '') + ' <button type="button" class="kx-link" data-act="to264">Użyj H.264</button>' : '');
     } else if (cur.hardware) {
-      html = `<span class="kx-dot hw"></span>Koder sprzętowy (GPU / NVENC) dostępny dla ${codecLabel}.`;
+      html = `<span class="kx-dot hw"></span>Koder sprzętowy (karta graficzna${gpuEncoderName() ? ' – ' + gpuEncoderName() : ''}) dostępny dla ${codecLabel}.`;
     } else {
-      html = `<span class="kx-dot sw"></span>${codecLabel}: koder programowy – eksport zadziała, ale wolniej.`;
+      html = cur.mode === 'cpu'
+        ? `<span class="kx-dot sw"></span>${codecLabel}: kodowanie na procesorze (Ustawienia → Renderowanie).`
+        : `<span class="kx-dot sw"></span>${codecLabel}: koder programowy (procesor) – eksport zadziała, ale wolniej.`;
     }
     html += ` <span class="kx-audio">Dźwięk: ${audio ? (audio === 'aac' ? 'AAC 192 kb/s' : 'Opus 192 kb/s (brak AAC)') : 'brak kodera audio'}${mixer.hasAudio(...currentRange()) ? '' : ' · projekt bez dźwięku'}</span>`;
     box.innerHTML = html;
@@ -483,7 +487,7 @@ export function openExportDialog(opts = {}) {
       const p = list[i], row = rows[i], bar = row.querySelector('i'), stEl = row.querySelector('.kx-q-st');
       row.className = 'run'; stEl.textContent = '0%';
       let codec = st.codec;
-      if (codec === 'hevc' && !(await codecSupport('hevc', p.width, p.height, Math.round(st.fps), recommendedBitrate(p.width, p.height, st.fps, 'hevc'))).supported) codec = 'h264';
+      if (codec !== 'h264' && !(await codecSupport(codec, p.width, p.height, Math.round(st.fps), recommendedBitrate(p.width, p.height, st.fps, codec))).supported) codec = 'h264';
       const fileName = `${safeName(st.name)} - ${safeName(p.label)}.mp4`;
       try {
         const blob = await exportVideo({
