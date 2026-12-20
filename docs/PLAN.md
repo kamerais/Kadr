@@ -24,6 +24,11 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Dopasowanie koloru ujęcia do innego jednym kliknięciem.
 - Podgląd przejść na żywo w podglądzie programu + 4 nowe przejścia.
 - Archiwum projektu (zebranie plików do folderu) i ponowne łączenie przeniesionych plików.
+- Klucze animacji: pozycja, skala, obrót, krycie (Obraz) oraz głośność i panorama (Audio) z ◆ w głowicy; na osi czasu klucze zaznaczonego klipu można przeciągać, zmieniać im dojście (liniowo, łagodnie, rozpędzanie, hamowanie, skok) i usuwać; żółta linia głośności na klipach z kluczami.
+- Kolor: wektoroskop (i tryb przebieg + wektoroskop) na stronie Kolor; własne LUT-y .cube (3D/1D) z biblioteką, siłą i wbudowanymi lookami LUT.
+- Audio (OPCJONALNE, domyślnie wyłączone): automatyczne ściszanie muzyki pod mową (role ścieżek Mowa/Muzyka, ściszenie, czułość, zejście/powrót, podgląd krzywej) i odszumianie mowy klipu (3 poziomy siły, liczone w tle).
+- Prędkość klipu (0,1×–8×, zmiana długości lub zachowanie), płynne rampy prędkości (klucze `speed`, gotowe rampy, połączony dźwięk razem z obrazem) i stabilizacja drgań kamery (analiza ruchu, wygładzenie, auto-przybliżenie).
+- Znaczniki: kolory, flaga „rozdział”, panel Znaczniki (Montaż, Cięcie) z nazwą i notatką; rozdziały YouTube ze znaczników (zasady YouTube sprawdzane: 0:00, min. 3, min. 10 s), kopiowanie / .txt i opcja w oknie eksportu (czasy względem zakresu).
 
 ## Zrobione (0.4 – montaż, dźwięk, skróty)
 - Rytm muzyki: propozycje znaczników na uderzeniach (każde / co drugie / początek taktu, próg akcentów, przesunięcie, ×2/×½ tempa, odsłuch z metronomem) – dodawane dopiero po zatwierdzeniu, służą do przyciągania przy ręcznym cięciu.
@@ -44,6 +49,6 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
   transkrypcja → tłumaczenie → synteza mowy klonem głosu użytkownika (np. ElevenLabs) dopasowana czasowo do oryginału →
   eksport JEDNEGO pliku z wieloma ścieżkami audio (po jednej na język) zamiast osobnych wersji.
   Grafiki na ekranie możliwie neutralne językowo; tekst z dokumentów → przetłumaczone napisy.
-- LUT-y (.cube), maski rysowane, śledzenie obiektu (np. rozmycie osoby).
+- Maski rysowane, śledzenie obiektu (np. rozmycie osoby).
 - Edycja zawartości zagnieżdżenia bez rozwijania (osobna oś czasu w zakładce).
 - LUT-y (.cube).
