@@ -103,6 +103,8 @@ Instalatory budujemy ręcznie, tylko na żądanie – repozytorium nie używa Gi
 - `electron/` – powłoka desktopowa i aktualizacje
 - `docs/` – kontrakty modułów i plan prac
 
+Kontynuujesz projekt z pomocą AI (Claude Code, Codex, Cursor, Copilot…)? Zasady dla asystentów są w [AGENTS.md](AGENTS.md).
+
 Biblioteki w `vendor/`: [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) oraz [Transformers.js](https://github.com/huggingface/transformers.js) z ONNX Runtime Web (Apache-2.0 / MIT) do lokalnego rozpoznawania mowy.
 
 ## Napisy z mowy (opcjonalne)
