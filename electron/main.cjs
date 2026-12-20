@@ -184,6 +184,7 @@ else {
     buildMenu();
     serveApp();
     setupYouTube(); // opcjonalna wysyłka na YouTube (własny klient OAuth użytkownika)
+    setupDisplayMedia();
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

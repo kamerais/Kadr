@@ -18,7 +18,9 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
+import { queueButton } from '../export/queue.js';
 import { toolsButton, initToolsMenu } from './toolsmenu.js';
+import { initViewerOverlays, safeButton, compareButton } from '../viewer/overlays.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -192,6 +194,7 @@ const LEFT_TABS = {
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
   markers: { label: 'Znaczniki', icon: 'marker', mount: pane => mountExternal(pane, './markers.js', 'renderMarkersPanel') },
   subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
+  multicam: { label: 'Multikamera', icon: 'multicam', mount: pane => mountExternal(pane, '../multicam/panel.js', 'renderMulticamPanel') },
   record: { label: 'Nagraj', icon: 'record', mount: pane => mountExternal(pane, '../record/panel.js', 'renderRecordPanel') },
   sounds: { label: 'Dźwięki', icon: 'music', mount: pane => mountExternal(pane, '../sounds/panel.js', 'renderSoundsPanel') },
 };
