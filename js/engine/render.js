@@ -219,7 +219,12 @@ async function renderWith(comp, project, t, mode) {
  * @param {{exact?:boolean, canvas?:HTMLCanvasElement|OffscreenCanvas, project?:object, hideTrackRoles?:string[]}} opts
  * @returns {Promise<HTMLCanvasElement|OffscreenCanvas>}
  */
-export async function renderAt(t, { exact = false, canvas = null, project = store.project, hideTrackRoles = null } = {}) {
+let foreignExactAt = -1e9;
+/** Czy ktoś inny niż cache renderu (np. eksport) używał właśnie dokładnego renderu – cache wtedy czeka. */
+export const exactBusy = () => performance.now() - foreignExactAt < 2500;
+
+export async function renderAt(t, { exact = false, canvas = null, project = store.project, hideTrackRoles = null, cacheWork = false } = {}) {
+  if (exact && !cacheWork) foreignExactAt = performance.now();
   // Ukrycie ścieżek o danej roli (np. 'subtitles' – eksport z przekadrowaniem rysuje napisy osobno w rozdzielczości wyjścia).
   if (hideTrackRoles?.length && project.tracks.some(tr => hideTrackRoles.includes(tr.role))) {
     project = { ...project, tracks: project.tracks.map(tr => hideTrackRoles.includes(tr.role) ? { ...tr, hidden: true } : tr) };
@@ -246,9 +251,20 @@ let previewToken = 0;
  * Render podglądu. playing=true – nie czeka na seeki (wideo grają natywnie).
  * @returns {Promise<boolean>} czy klatka została narysowana (false = nowsza prośba ją zastąpiła)
  */
+let rcache = null;
+import('./rcache.js').then(m => { rcache = m; m.initRenderCache(); }).catch(e => console.warn('[engine] cache renderu niedostępny', e));
+
 export async function renderPreview(t, { playing = false, project = store.project } = {}) {
   if (!previewComp) return false;
   const token = ++previewToken;
+  // Odtwarzanie ciężkiego fragmentu: gotowa klatka z cache renderu (bez składania warstw).
+  const cached = playing ? rcache?.cachedFrame(t, project) : null;
+  if (cached) {
+    previewComp.drawImageFull(cached, project.width, project.height);
+    prerollUpcoming(project, t);
+    emitDrawn(playing);
+    return true;
+  }
   const r = await renderWith(previewComp, project, t, playing ? 'play' : 'seek');
   if (token !== previewToken) { for (const c of r.g.closers) c.close(); return false; }
   r.draw();

@@ -201,6 +201,30 @@ export function renderTemplatePanel(el, clip) {
           : h('div', { class: 'kt-hint' }, 'Plik zdjęcia nie jest wczytany – wskaż go ponownie w bibliotece mediów.');
         break;
       }
+      case 'font': {
+        // Czcionka klipu: domyślna, systemowe i pobrane z Google Fonts + przeglądarka czcionek.
+        const sel = h('select', { id, class: 'kt-input' });
+        const fill = F => {
+          const inst = F.installedFonts().map(f => f.family);
+          const opt = (value, label) => h('option', { value, selected: (v || '') === value, style: value ? `font-family:"${value}"` : null }, label);
+          const groups = [opt('', 'Domyślna (Inter)')];
+          if (v && !inst.includes(v) && !F.SYSTEM_FONTS.includes(v)) groups.push(opt(v, `${v} (brak na tym komputerze)`));
+          if (inst.length) groups.push(h('optgroup', { label: 'Pobrane z Google Fonts' }, inst.map(f => opt(f, f))));
+          groups.push(h('optgroup', { label: 'Systemowe' }, F.SYSTEM_FONTS.map(f => opt(f, f))));
+          groups.push(h('option', { value: '__more' }, '＋ Więcej czcionek (Google Fonts)…'));
+          sel.replaceChildren(...groups);
+        };
+        import('../fonts/fonts.js').then(F => { F.initFonts().then(() => fill(F)); fill(F); });
+        sel.addEventListener('change', async () => {
+          if (sel.value !== '__more') { set(pd.key, sel.value); return; }
+          sel.value = v || '';
+          const B = await import('../fonts/browser.js');
+          B.openFontBrowser({ onPick: fam => set(pd.key, fam) });
+        });
+        control = h('div', { class: 'kt-fontrow' }, sel,
+          h('button', { class: 'kt-btn', type: 'button', title: 'Przeglądaj i pobieraj czcionki z Google Fonts', onclick: async () => { const B = await import('../fonts/browser.js'); B.openFontBrowser({ onPick: fam => set(pd.key, fam) }); } }, 'Czcionki…'));
+        break;
+      }
       case 'place': {
         // Miejsce na mapie: podpowiedzi z wbudowanej bazy miejscowości (offline) + podgląd współrzędnych.
         const listId = id + '-list';

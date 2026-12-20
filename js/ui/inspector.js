@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { slider, section, button, textInput, iconButton } from './widgets.js';
 import { transport } from './transportctl.js';
 import * as E from './edit.js';
+import { renderShapeSection } from './layouts.js';
 
 const TABS = [
   { id: 'image', label: 'Obraz', icon: 'sliders' },
@@ -179,7 +180,7 @@ function renderImageTab(pane, clip, track) {
     media?.width ? [h('dt', 'Rozdzielczość'), h('dd', `${media.width}×${media.height}`)] : null));
   info.append(h('div.k-row', button('Do głowicy', () => store.update(pp => { getClip(pp, id).start = store.playhead; }, 'clip-move'), { small: true, icon: 'chevR', title: 'Przesuń początek klipu do głowicy' }),
     button('Dopasuj do kadru', () => store.update(pp => { const c = getClip(pp, id); c.transform.scale = 1; c.transform.x = 0; c.transform.y = 0; }, 'transform'), { small: true, icon: 'fit' })));
-  pane.append(sec, info);
+  pane.append(sec, renderShapeSection(clip, track), info);
   refreshKf();
 }
 

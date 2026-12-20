@@ -38,6 +38,26 @@ const FS_IMPORT = `#version 300 es
 precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform float u_opaque;
 void main(){ vec4 c = texture(u_src, vec2(v_uv.x, 1.0-v_uv.y)); if(u_opaque>0.5) c.a = 1.0; outColor = vec4(c.rgb*c.a, c.a); }`;
 
+// Umieszczenie z kadrowaniem (u_crop: lewo, góra, prawo, dół – ułamki źródła), zaokrąglonymi rogami i obramowaniem.
+const VS_PLACE_CROP = `#version 300 es
+in vec2 a_pos; out vec2 v_uv; out vec2 v_q; uniform mat3 u_xform; uniform vec4 u_crop;
+void main(){ vec2 q = a_pos*0.5+0.5; v_q = q;
+  v_uv = vec2(mix(u_crop.x, 1.0-u_crop.z, q.x), mix(u_crop.w, 1.0-u_crop.y, q.y));
+  vec3 p = u_xform*vec3(a_pos,1.0); gl_Position = vec4(p.xy,0.0,1.0); }`;
+const FS_PLACE_SHAPE = `#version 300 es
+precision highp float; in vec2 v_uv; in vec2 v_q; out vec4 outColor;
+uniform sampler2D u_src; uniform float u_opacity; uniform vec2 u_size; uniform float u_radius; uniform float u_border; uniform vec4 u_bcolor; uniform float u_aa;
+void main(){
+  vec4 c = texture(u_src, v_uv);
+  vec2 hs = u_size*0.5; vec2 p = (v_q-0.5)*u_size;
+  float r = min(u_radius, min(hs.x, hs.y));
+  vec2 d = abs(p) - (hs - vec2(r));
+  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+  float inside = clamp(0.5 - dist/u_aa, 0.0, 1.0);
+  if (u_border > 0.0) { float inner = clamp(0.5 - (dist + u_border)/u_aa, 0.0, 1.0); c = mix(vec4(u_bcolor.rgb*u_bcolor.a, u_bcolor.a), c, inner); }
+  outColor = c * inside * u_opacity; }`;
+const hexRgb = hx => { const m = /^#?([0-9a-f]{6})$/i.exec(hx || ''); const n = m ? parseInt(m[1], 16) : 0xffffff; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+
 const FS_COPY = `#version 300 es
 precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform float u_opacity;
 void main(){ outColor = texture(u_src, v_uv) * u_opacity; }`;
@@ -297,8 +317,36 @@ export class Compositor {
     ]);
   }
 
+  /** Kształt klipu: kadrowanie (transform.cropL/T/R/B, ułamki 0..0.95), rogi (radius, px), obramowanie (borderW px, borderColor). */
+  shapeOf(clip, localT) {
+    const tr = clip.transform || {};
+    if (!(tr.cropL || tr.cropT || tr.cropR || tr.cropB || tr.radius || tr.borderW || clip.keyframes?.['transform.cropL'] || clip.keyframes?.['transform.radius'])) return null;
+    const g = k => { const v = +valueAt(clip, 'transform.' + k, localT); return Number.isFinite(v) ? v : 0; };
+    let l = Math.max(0, g('cropL')), t = Math.max(0, g('cropT')), r = Math.max(0, g('cropR')), b = Math.max(0, g('cropB'));
+    if (l + r > 0.98) { const k = 0.98 / (l + r); l *= k; r *= k; }
+    if (t + b > 0.98) { const k = 0.98 / (t + b); t *= k; b *= k; }
+    return { l, t, r, b, radius: Math.max(0, g('radius')), border: Math.max(0, g('borderW')), color: tr.borderColor || '#ffffff' };
+  }
+
+  /** Macierz jak placement(), ale dla wykadrowanego fragmentu (reszta obrazu zostaje na swoim miejscu). */
+  placementCrop(clip, localT, sw, sh, W, H, S) {
+    const g = p => +valueAt(clip, 'transform.' + p, localT);
+    const x = g('x') || 0, y = g('y') || 0, rot = (g('rotation') || 0) * Math.PI / 180;
+    let s = g('scale'); if (!Number.isFinite(s)) s = 1;
+    const fit = Math.min(W / sw, H / sh) * s;
+    const hw = sw * fit / 2, hh = sh * fit / 2;
+    const hw2 = hw * (1 - S.l - S.r), hh2 = hh * (1 - S.t - S.b);
+    const ox = hw * (S.l - S.r), oy = hh * (S.t - S.b);
+    const c = Math.cos(rot), si = Math.sin(rot);
+    const ax = [c * hw2, si * hw2], ay = [si * hh2, -c * hh2];
+    const tx = c * ox - si * oy + x, ty = si * ox + c * oy + y;
+    return { m: new Float32Array([2 * ax[0] / W, -2 * ax[1] / H, 0, 2 * ay[0] / W, -2 * ay[1] / H, 0, 2 * tx / W, -2 * ty / H, 1]), w: hw2 * 2, h: hh2 * 2 };
+  }
+
   /** Umieszcza teksturę (premultiplied) na celu z blendem over. */
   place(tex, sw, sh, clip, localT, target, W, H, opacityMul = 1) {
+    const S = this.shapeOf(clip, localT);
+    if (S) return this.placeShaped(tex, sw, sh, clip, localT, target, W, H, opacityMul, S);
     const P = this.program(FS_COPY, VS_PLACE);
     const gl = this.gl;
     this.bindTarget(target);
@@ -309,6 +357,29 @@ export class Compositor {
     let op = +valueAt(clip, 'transform.opacity', localT); if (!Number.isFinite(op)) op = 1;
     this.setUniform(P, 'u_opacity', Math.max(0, Math.min(1, op)) * opacityMul);
     gl.uniformMatrix3fv(P.uniforms.get('u_xform').loc, false, this.placement(clip, localT, sw, sh, W, H));
+    this.draw();
+    gl.disable(gl.BLEND);
+  }
+
+  placeShaped(tex, sw, sh, clip, localT, target, W, H, opacityMul, S) {
+    const P = this.program(FS_PLACE_SHAPE, VS_PLACE_CROP);
+    if (!P) return;
+    const gl = this.gl;
+    this.bindTarget(target);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(P.prog);
+    this.bindTex(P, 'u_src', tex, 0);
+    let op = +valueAt(clip, 'transform.opacity', localT); if (!Number.isFinite(op)) op = 1;
+    this.setUniform(P, 'u_opacity', Math.max(0, Math.min(1, op)) * opacityMul);
+    const pl = this.placementCrop(clip, localT, sw, sh, W, H, S);
+    gl.uniformMatrix3fv(P.uniforms.get('u_xform').loc, false, pl.m);
+    this.setUniform(P, 'u_crop', [S.l, S.t, S.r, S.b]);
+    this.setUniform(P, 'u_size', [Math.abs(pl.w), Math.abs(pl.h)]);
+    this.setUniform(P, 'u_radius', S.radius);
+    this.setUniform(P, 'u_border', S.border);
+    this.setUniform(P, 'u_bcolor', [...hexRgb(S.color), 1]);
+    this.setUniform(P, 'u_aa', Math.max(0.75, W / 1920));
     this.draw();
     gl.disable(gl.BLEND);
   }
@@ -379,6 +450,24 @@ export class Compositor {
     this.setUniform(P, 'u_opacity', 1);
     this.draw();
     gl.disable(gl.BLEND);
+  }
+
+  /** Gotowy obraz całej klatki (np. z cache renderu) rozciągnięty na kadr W×H. */
+  drawImageFull(image, W, H) {
+    if (this.lost) return;
+    const gl = this.gl;
+    this.resize(W, H);
+    this.frameNo++;
+    const raw = this.upload({ key: '__full', image, width: image.width, height: image.height, static: false });
+    const P = raw && this.program(FS_IMPORT);
+    this.bindTarget(null);
+    gl.disable(gl.BLEND);
+    if (!P) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    gl.useProgram(P.prog);
+    this.bindTex(P, 'u_src', raw.tex, 0);
+    this.setUniform(P, 'u_opaque', 1);
+    this.draw();
+    if (this.frameNo % 60 === 0) this._gcFbos();
   }
 
   /** Klatka czarna (np. brak klipów). */

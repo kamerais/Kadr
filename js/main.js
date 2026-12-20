@@ -13,6 +13,7 @@ async function boot() {
   window.__caps = caps;
   await initMixer();
   await initEngine(document.getElementById('preview-canvas'));
+  import('./fonts/fonts.js').then(m => m.initFonts()).catch(e => console.warn('[czcionki]', e)); // pobrane czcionki Google Fonts
   await initUI({ caps });
 }
 boot().catch(e => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<pre style="color:#ff5470;padding:16px">Błąd startu: ${e.message}</pre>`); });
