@@ -6,6 +6,7 @@ import { DEFAULT_COLOR } from '../core/model.js';
 import { h } from './util.js';
 import { icon } from './icons.js';
 import { toast } from './widgets.js';
+import { thumbnailEnabled } from '../thumbnail/maker.js';
 
 /**
  * left: zakładki lewego panelu na tej stronie (pierwsza domyślna), [] = panel ukryty
@@ -14,13 +15,13 @@ import { toast } from './widgets.js';
  */
 export const PAGES = [
   { id: 'edit', label: 'Montaż', icon: 'film', desc: 'Pełny warsztat: media, oś czasu i inspektor',
-    left: ['media', 'templates', 'fx', 'subs', 'markers', 'multicam'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
+    left: ['media', 'sounds', 'templates', 'fx', 'subs', 'markers', 'record'], insp: true, inspTab: null, size: { left: 300, right: 330, tl: 300 } },
   { id: 'cut', label: 'Cięcie', icon: 'razor', desc: 'Szybkie cięcie – duży podgląd, media i oś czasu',
     left: ['media', 'markers', 'multicam'], insp: false, inspTab: null, size: { left: 280, right: 330, tl: 280 } },
   { id: 'color', label: 'Kolor', icon: 'color', desc: 'Korekcja i looki z wektoroskopami na żywo',
     left: ['scopes', 'fx'], insp: true, inspTab: 'color', size: { left: 360, right: 360, tl: 210 } },
   { id: 'audio', label: 'Audio', icon: 'speaker', desc: 'Mikser ścieżek, głośność, EQ i fade klipów',
-    left: ['mixer', 'media'], insp: true, inspTab: 'audio', size: { left: 380, right: 340, tl: 360 } },
+    left: ['mixer', 'sounds', 'media', 'record'], insp: true, inspTab: 'audio', size: { left: 380, right: 340, tl: 360 } },
   { id: 'fx', label: 'Efekty', icon: 'sparkles', desc: 'Efekty, przejścia i klatki kluczowe',
     left: ['fx'], insp: true, inspTab: 'effects', size: { left: 320, right: 350, tl: 280 } },
   { id: 'graphics', label: 'Grafika', icon: 'template', desc: 'Animowane szablony, tytuły i B-roll',
@@ -52,6 +53,7 @@ export function buildPageBar(el, { onSwitch, getPage, onExport }) {
     actions.replaceChildren(...pageActions(cur.id));
   };
   bus.on('ui:page', sync);
+  bus.on('thumbnail:toggle', sync);
   sync();
 }
 
@@ -74,6 +76,9 @@ function pageActions(id) {
   ];
   if (id === 'audio') return [
     act('speaker', 'Zeruj mikser', () => store.update(p => { for (const t of p.tracks) { t.gainDb = 0; t.solo = false; } }, 'mixer-reset'), 'Głośność wszystkich ścieżek na 0 dB, wyłącz solo'),
+  ];
+  if ((id === 'graphics' || id === 'edit') && thumbnailEnabled()) return [
+    act('thumbnail', 'Miniatura', () => import('../thumbnail/maker.js').then(m => m.openThumbnailMaker()), 'Miniatura YouTube z klatki w głowicy (dodatek – wyłączysz w Ustawieniach projektu)'),
   ];
   if (id === 'cut') return [
     act('split', 'Podziel', () => window.__kadrUI?.timeline?.split(), 'Podziel w głowicy (S)'),

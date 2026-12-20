@@ -20,7 +20,7 @@ Teksty interfejsu po polsku.
   transform.x/y w pikselach projektu względem środka; scale 1 = dopasowanie (contain) do kadru.
   Film z dźwiękiem wstawiany na oś (`addMediaClip`) daje DWA klipy: obraz na ścieżce wideo i dźwięk (ten sam `mediaId`) na ścieżce audio, połączone polem `link` (wspólne id). Obraz ma wtedy `audio.detached = true` – mikser go pomija, dźwięk gra klip audio. Połączone klipy zaznaczają się, przesuwają, przycinają, tną i usuwają razem (Alt = tylko jeden). Menu klipu: „Odłącz obraz od dźwięku” / „Połącz” / „Wyodrębnij dźwięk” (dla starszych klipów, które grają dźwięk z obrazu). Klip wideo bez `audio.detached` (starsze projekty) nadal gra własny dźwięk. Klipy na ścieżkach audio – tylko dźwięk.
   Dekodowanie dźwięku (`decodeMedia`): najpierw mediabunny `AudioBufferSink` (strumieniowo – duże pliki, MOV/MKV, PCM; czasy bezwzględne jak klatki obrazu, wielokanałowy → stereo), zapasowo `decodeAudioData` dla plików < 1,5 GB. Przy błędzie zdarzenie `audio:decode-failed {mediaId}`.
-- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList)`.
+- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList, {meta})` (meta – dodatkowe pola mediów, np. `recorded:true`).
 - `js/ai/director.js` – zarezerwowane miejsce na reżysera AI (format planu w komentarzu).
 
 ## Moduły roju (kto jest właścicielem plików)
@@ -188,3 +188,25 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 ### Klucze animacji (0.4)
 - Ścieżki kluczy: `transform.x|y|scale|rotation|opacity`, `audio.gainDb`, `audio.pan`, `speed`. `ease` klucza opisuje dojście DO niego od poprzedniego (`hold` = skok na końcu odcinka). `EASE` eksportowane z `js/core/model.js`.
 - Oś czasu: klucze zaznaczonego klipu na pasku u dołu klipu – przeciąganie przesuwa wszystkie klucze w tym czasie (przyciąganie do głowicy, Shift = bez), prawy klik = menu dojścia / usuwanie (usunięcie ostatniego klucza zostawia wartość stałą).
+
+## Moduły 0.4 (studio)
+### Nakładki podglądu – `js/viewer/overlays.js`, `css/studio.css`
+- Elementy z klasą `.viewer-fit` w `#viewer-stage` są wymiarowane razem z podglądem (`fit()` w `app.js`).
+- Strefy bezpieczne: `setSafeMode('off'|'tv'|<id presetu z polem safe>)` – dla projektu poziomego rysuje ramkę 9:16 ze strefami interfejsu.
+- Przed / po: `toggleCompare(on)`; `render.js → setPreviewCompare(canvas|null, {only})` rysuje tę samą klatkę bez `color`, `effects` i ich klatek kluczowych drugim kompozytorem (tylko podgląd, eksport bez zmian). localStorage `kadr.viewer.v1`.
+### Efekty retro – kategoria `retro` w `EFFECT_CATEGORIES`
+`ziarno`, `aberracja`, `vhs`, `glitch` oraz `tasma-8mm`, `crt`, `rgb-drgania`, `przeciek-swiatla`, `kompresja`; looki `kino-8mm`, `stary-telewizor`, `glitch-art`.
+### Nagrywanie – `js/record/capture.js`, `js/record/panel.js` (zakładka lewego panelu `record`, strony Montaż i Audio)
+- `startCapture({video?, audio?, name, fps})` – zapis MediaStreamTrack przez mediabunny (`MediaStreamVideoTrackSource/AudioTrackSource`) do MP4 (H.264 + AAC/Opus) albo WebM; zapis na bieżąco do OPFS (`nagrania/`). `stop() → File` (`file.recordedDuration`).
+- Lektor: ścieżka audio z `role:'voiceover'` („Lektor”). Media nagrań: `recorded:true`, `take:{group, n, start}`; klip: `take:{group, n}`. Nowe nagranie zaczęte ±0,3 s od klipu z dublem = kolejny dubel tej samej kwestii (poprzedni schodzi z osi, zostaje w bibliotece).
+- Ekran + kamerka: osobne pliki; ekran przez `addMediaClip`, kamerka na ścieżce wideo nad nim (obraz w obrazie, `opt.corner`/`camSize`).
+- Electron: `kadrDesktop.captureSources()/chooseCapture(id)` + `setDisplayMediaRequestHandler` (dźwięk systemu `loopback` na Windows).
+- `pickTrack` pomija ścieżki z `role` (Napisy, Lektor) przy automatycznym wyborze.
+### Biblioteka dźwięków – `js/sounds/*` (zakładka `sounds`, strony Montaż i Audio)
+- Źródła: wbudowane efekty syntetyzowane w Kadr (`sfx.js`, CC0, offline), Wikimedia Commons (bez klucza), Freesound (darmowy klucz użytkownika w `localStorage['kadr.sounds.freesoundKey']`).
+- Dozwolone licencje: CC0, domena publiczna, CC BY (`classifyLicense`); NC/ND/SA są odrzucane – utwory nadają się do filmów z reklamami.
+- Media z biblioteki mają `license {itemId, code, attribution, url, title, author, source, pageUrl}`; `creditsText(media)` składa podziękowania do opisu; po eksporcie dialog pokazuje przypomnienie (`kadr:exported`).
+- Pobieranie: Electron `kadrDesktop.fetchRemote(url)` (proces główny, tylko wikimedia.org / freesound.org), przeglądarka: `fetch` CORS, zapasowo `serve.py` → `/remote?url=` (te same hosty).
+### Miniatura YouTube – `js/thumbnail/maker.js` (OPCJONALNA, domyślnie wyłączona)
+- Włącznik w Ustawieniach projektu → Dodatki (`localStorage['kadr.thumbnail.enabled']`, zdarzenie `thumbnail:toggle`); przycisk „Miniatura” na stronach Montaż i Grafika.
+- `drawThumbnail(ctx, frame, opts)` – 1280×720: klatka z głowicy (`renderAt(t, {exact:true})`), tytuł z obrysem/akcentem, przyciemnienie, ramka; zapis JPG/PNG.

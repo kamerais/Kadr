@@ -1,6 +1,6 @@
 // Kadr – powłoka desktopowa (Electron) dla Windows, macOS i Linuksa. Ładuje aplikację z własnego protokołu kadr://,
 // dzięki czemu działa jak bezpieczna strona (moduły ES, WebCodecs, WebGPU) bez lokalnego serwera.
-const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain, desktopCapturer, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -140,6 +140,40 @@ ipcMain.handle('kadr:set-gpu-disabled', (_e, v) => { writeSettings({ gpuDisabled
 ipcMain.handle('kadr:relaunch', () => { app.relaunch(); app.exit(0); });
 updater.init({ ipcMain, onSend: s => toPage('kadr:update', s) });
 
+// Nagrywanie ekranu (getDisplayMedia): Electron nie ma własnego okna wyboru – strona pokazuje własny wybór
+// (kadr:capture-sources → kadr:capture-choose), a ten handler oddaje wskazane źródło. Dźwięk systemu: 'loopback' (Windows).
+let chosenSource = null;
+ipcMain.handle('kadr:capture-sources', async () => {
+  const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
+  return list.map(s => ({ id: s.id, name: s.name, kind: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL() }));
+});
+ipcMain.handle('kadr:capture-choose', (e, id) => { chosenSource = id || null; return true; });
+function setupDisplayMedia() {
+  session.defaultSession.setDisplayMediaRequestHandler(async (req, callback) => {
+    try {
+      const list = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      const src = list.find(s => s.id === chosenSource) || list.find(s => s.id.startsWith('screen'));
+      chosenSource = null;
+      if (!src) return callback({});
+      callback({ video: src, ...(req.audioRequested && process.platform === 'win32' && src.id.startsWith('screen') ? { audio: 'loopback' } : {}) });
+    } catch (err) { console.error('[kadr] getDisplayMedia', err); callback({}); }
+  });
+}
+
+// Biblioteka dźwięków (Wikimedia Commons, Freesound): zapytania i pobieranie plików z procesu głównego – bez ograniczeń CORS strony.
+// Tylko HTTPS i tylko te serwisy (także po przekierowaniu).
+const REMOTE_HOSTS = /(^|\.)(wikimedia\.org|freesound\.org)$/i;
+ipcMain.handle('kadr:fetch-remote', async (e, url) => {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !REMOTE_HOSTS.test(u.hostname)) throw new Error('Niedozwolony adres: ' + u.hostname);
+  const res = await net.fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Kadr/' + app.getVersion() + ' (edytor wideo)' } });
+  if (!REMOTE_HOSTS.test(new URL(res.url || url).hostname)) throw new Error('Niedozwolone przekierowanie');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 300 * 1024 * 1024) throw new Error('Plik jest za duży');
+  return { data: buf, type: res.headers.get('content-type') || '' };
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -148,6 +182,7 @@ else {
     if (updater.applyPendingOnStartup()) { app.quit(); return; }
     buildMenu();
     serveApp();
+    setupDisplayMedia();
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

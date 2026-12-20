@@ -154,7 +154,8 @@ export function pickTrack(p, kind, preferId) {
   const pref = p.tracks.find(t => t.id === preferId);
   if (pref && pref.kind === kind && !pref.locked) return pref;
   const idx = pref ? p.tracks.indexOf(pref) : -1;
-  const cands = p.tracks.map((t, i) => ({ t, i })).filter(o => o.t.kind === kind && !o.t.locked);
+  // ścieżki z rolą (Napisy, Lektor…) dostają klipy tylko wprost – nie przy automatycznym wyborze
+  const cands = p.tracks.map((t, i) => ({ t, i })).filter(o => o.t.kind === kind && !o.t.locked && !o.t.role);
   if (cands.length) {
     if (idx < 0) return kind === 'video' ? cands[cands.length - 1].t : cands[0].t;
     cands.sort((a, b) => Math.abs(a.i - idx) - Math.abs(b.i - idx));
