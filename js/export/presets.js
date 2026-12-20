@@ -3,9 +3,13 @@
 
 export const DEFAULT_PRESET_ID = 'youtube-1080p';
 
+// Koder: karta graficzna (NVENC – NVIDIA, AMF – AMD, Quick Sync – Intel, VideoToolbox – Mac) albo procesor.
+// Na procesorze zwykle działają H.264, VP9 i AV1 (H.265 tylko sprzętowo). Wybór GPU/CPU: Ustawienia → Renderowanie.
 export const CODECS = [
-  { id: 'h264', label: 'H.264 (NVENC)', mediabunnyCodec: 'avc', short: 'H.264' },
-  { id: 'hevc', label: 'H.265 / HEVC (NVENC)', mediabunnyCodec: 'hevc', short: 'H.265' },
+  { id: 'h264', label: 'H.264', mediabunnyCodec: 'avc', short: 'H.264' },
+  { id: 'hevc', label: 'H.265', mediabunnyCodec: 'hevc', short: 'H.265' },
+  { id: 'av1', label: 'AV1', mediabunnyCodec: 'av1', short: 'AV1' },
+  { id: 'vp9', label: 'VP9', mediabunnyCodec: 'vp9', short: 'VP9' },
 ];
 
 export const FPS_OPTIONS = [23.976, 24, 25, 30, 50, 60];
@@ -71,6 +75,8 @@ export function recommendedBitrate(width, height, fps, codec = 'h264') {
   }
   if (fps > 31) mbps *= 1.5;
   if (codec === 'hevc') mbps *= 0.65;
+  else if (codec === 'av1') mbps *= 0.6;
+  else if (codec === 'vp9') mbps *= 0.7;
   return Math.round(mbps * 2) / 2 * 1_000_000;
 }
 

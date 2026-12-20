@@ -1,4 +1,4 @@
-// Kadr – eksport MP4 (moduł E): klatki z silnika (renderAt) → WebCodecs VideoEncoder (NVENC gdy dostępny)
+// Kadr – eksport MP4 (moduł E): klatki z silnika (renderAt) → WebCodecs VideoEncoder (karta graficzna: NVENC / AMF / Quick Sync / VideoToolbox, albo procesor)
 // + miks offline → AAC (lub Opus) → mediabunny Mp4OutputFormat → Blob.
 import {
   Output, Mp4OutputFormat, BufferTarget, VideoSampleSource, VideoSample, AudioBufferSource,
@@ -8,6 +8,7 @@ import { store } from '../core/store.js';
 import { projectDuration } from '../core/model.js';
 import { mixer } from '../audio/mixer.js';
 import { CODECS, RESOLUTIONS, fpsRational } from './presets.js';
+import { encoderMode } from '../settings/encoder.js';
 import { createFitter, defaultFit, aspectDiffers, analyzeReframe, subtitleOverlay, SUBTITLE_ROLE } from './reframe.js';
 
 const AUDIO_BITRATE = 192_000;
@@ -21,10 +22,20 @@ export class ExportError extends Error {
 
 const supportCache = new Map();
 /**
- * Sprawdza wsparcie kodeka dla konkretnego rozmiaru.
- * @returns {Promise<{supported:boolean, hardware:boolean, software:boolean}>}
+ * Sprawdza wsparcie kodeka dla konkretnego rozmiaru, z uwzględnieniem wybranego kodera
+ * (Ustawienia → Renderowanie: auto / tylko karta graficzna / tylko procesor).
+ * @returns {Promise<{supported:boolean, hardware:boolean, software:boolean, mode:string}>}
+ *   hardware = eksport pójdzie na GPU; supported = da się eksportować w tym trybie.
  */
 export async function codecSupport(codecId, width, height, fps = 30, bitrate = 10_000_000) {
+  const raw = await rawCodecSupport(codecId, width, height, fps, bitrate);
+  const mode = encoderMode();
+  if (mode === 'gpu') return { ...raw, supported: raw.hardware, mode };
+  if (mode === 'cpu') return { ...raw, supported: raw.software, hardware: false, mode };
+  return { ...raw, mode };
+}
+/** Surowe możliwości przeglądarki (bez trybu z ustawień). */
+export async function rawCodecSupport(codecId, width, height, fps = 30, bitrate = 10_000_000) {
   const mb = codecDef(codecId).mediabunnyCodec;
   const key = [mb, width, height, fps, bitrate].join('/');
   if (supportCache.has(key)) return supportCache.get(key);
@@ -107,10 +118,15 @@ export async function exportVideo(o = {}) {
 
   // Wsparcie kodeka wideo
   const sup = await codecSupport(codec.id, width, height, Math.round(fps), bitrate);
+  if (!sup.supported && sup.mode !== 'auto') {
+    throw new ExportError(sup.mode === 'gpu'
+      ? `Karta graficzna nie ma sprzętowego kodera ${codec.short} dla ${width}×${height}. W Ustawieniach → Renderowanie wybierz „Automatycznie” albo „Procesor”.`
+      : `Procesor (koder programowy) nie obsługuje ${codec.short}${codec.id === 'hevc' ? ' – H.265 da się kodować tylko na karcie graficznej' : ''}. Wybierz H.264, VP9 lub AV1 albo w Ustawieniach → Renderowanie przełącz na kartę graficzną.`, { code: 'codec-unsupported' });
+  }
   if (!sup.supported) {
     throw new ExportError(codec.id === 'hevc'
-      ? `Ta przeglądarka nie potrafi kodować H.265/HEVC w ${width}×${height}. Wybierz H.264 albo użyj aktualnego Chrome/Edge na Windows z kartą obsługującą NVENC HEVC.`
-      : `Kodek H.264 nie jest dostępny dla rozmiaru ${width}×${height} w tej przeglądarce.`, { code: 'codec-unsupported' });
+      ? `Ta przeglądarka nie potrafi kodować H.265/HEVC w ${width}×${height}. Wybierz H.264 albo użyj aktualnego Chrome/Edge na komputerze z kartą obsługującą kodowanie HEVC (NVIDIA, AMD, Intel, Mac).`
+      : `Kodek ${codec.short} nie jest dostępny dla rozmiaru ${width}×${height} w tej przeglądarce.`, { code: 'codec-unsupported' });
   }
 
   const { num, den } = fpsRational(fps);
@@ -136,7 +152,7 @@ export async function exportVideo(o = {}) {
     bitrateMode: 'variable',
     keyFrameInterval: 2,
     latencyMode: 'quality',
-    hardwareAcceleration: sup.hardware ? 'prefer-hardware' : 'no-preference',
+    hardwareAcceleration: sup.mode === 'cpu' || (!sup.hardware && sup.mode !== 'auto') ? 'prefer-software' : sup.hardware ? 'prefer-hardware' : 'no-preference',
   });
   output.addVideoTrack(videoSource, { frameRate: num / den });
 
