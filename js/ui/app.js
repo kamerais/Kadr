@@ -197,7 +197,6 @@ const LEFT_TABS = {
   multicam: { label: 'Multikamera', icon: 'multicam', mount: pane => mountExternal(pane, '../multicam/panel.js', 'renderMulticamPanel') },
   record: { label: 'Nagraj', icon: 'record', mount: pane => mountExternal(pane, '../record/panel.js', 'renderRecordPanel') },
   sounds: { label: 'Dźwięki', icon: 'music', mount: pane => mountExternal(pane, '../sounds/panel.js', 'renderSoundsPanel') },
-  multicam: { label: 'Multikamera', icon: 'multicam', mount: pane => mountExternal(pane, '../multicam/panel.js', 'renderMulticamPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;
