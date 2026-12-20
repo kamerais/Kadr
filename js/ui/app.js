@@ -18,6 +18,7 @@ import { initHome, openHome } from './home.js';
 import { initSnapshot } from './snapshot.js';
 import { initHistory, openHistoryDialog } from './history.js';
 import { initProxyUI, proxyToggle, proxyViewerBadge } from '../proxy/ui.js';
+import { queueButton } from '../export/queue.js';
 
 const LAYOUT_KEY = 'kadr.layout.v2';
 const layout = loadLayout();
@@ -156,6 +157,7 @@ function buildTopbar(el, caps) {
     h('div.tb-group', undoB, redoB, iconButton('info', showShortcuts, { title: 'Skróty klawiszowe – własne i układy jak w Premiere Pro / DaVinci Resolve' }), appSettingsButton()),
     h('div.tb-divider'),
     h('div.tb-caps', badge(caps.webcodecs, 'WebCodecs', 'Sprzętowe kodowanie/dekodowanie'), badge(caps.webgpu, 'WebGPU', 'WebGPU'), badge(caps.webgl2, 'WebGL2', 'Podgląd GPU (WebGL2)')),
+    queueButton(),
     exportB);
   const upd = () => {
     if (document.activeElement !== nameIn) nameIn.value = store.project.name;
@@ -187,6 +189,7 @@ const LEFT_TABS = {
   mixer: { label: 'Mikser', icon: 'mixer', mount: pane => mountExternal(pane, '../audio/trackmixer.js', 'renderTrackMixer') },
   markers: { label: 'Znaczniki', icon: 'marker', mount: pane => mountExternal(pane, './markers.js', 'renderMarkersPanel') },
   subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
+  multicam: { label: 'Multikamera', icon: 'multicam', mount: pane => mountExternal(pane, '../multicam/panel.js', 'renderMulticamPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;

@@ -135,6 +135,7 @@ export function openExportDialog(opts = {}) {
     <footer class="kx-foot">
       <span class="kx-foot-info"></span>
       <button type="button" class="kx-btn kx-ghost" data-act="close">Anuluj</button>
+      <button type="button" class="kx-btn kx-ghost kx-queue-btn" data-act="queue" title="Dodaj do kolejki renderowania i montuj dalej – pliki wyrenderują się po kolei w tle">Do kolejki</button>
       <button type="button" class="kx-btn kx-primary" data-act="go">Eksportuj</button>
     </footer>`;
   root.append(overlay);
@@ -281,6 +282,7 @@ export function openExportDialog(opts = {}) {
       <div><b>${fmtDur(len)}</b><span>${formatTC(a, project.fps)} → ${formatTC(b, project.fps)}</span></div>
       <div><b>≈ ${fmtSize(size)}</b><span>szacowany rozmiar</span></div>`;
     $('.kx-foot-info').textContent = len > 0 ? `${Math.round(len * st.fps)} klatek` : 'Oś czasu jest pusta';
+    if ($('[data-act="queue"]')) $('[data-act="queue"]').disabled = st.exporting || !(currentRange()[1] - currentRange()[0] > 0) || (st.batch && !st.picked.size);
     $('[data-act="go"]').disabled = st.exporting || !(len > 0) || (st.batch && !st.picked.size);
     // tryb wielu platform
     dlg.classList.toggle('kx-batch', st.batch);
@@ -603,6 +605,27 @@ export function openExportDialog(opts = {}) {
   $('.kx-x').addEventListener('click', close);
   closeBtn.addEventListener('click', close);
   goBtn.addEventListener('click', startExport);
+  // ── Kolejka renderowania: migawka projektu + ustawienia; render w tle, okno można zamknąć
+  const queueBtn = $('[data-act="queue"]');
+  queueBtn.addEventListener('click', async () => {
+    if (st.exporting) return;
+    const Q = await import('./queue.js');
+    const [from, to] = currentRange();
+    const list = st.batch ? PRESETS.filter(p => st.picked.has(p.id) && p.id !== 'custom') : [null];
+    for (const p of list) {
+      const W = p ? p.width : st.width, H = p ? p.height : st.height;
+      const codec = st.codec;
+      Q.enqueue({
+        label: p ? p.label : `${W}×${H}`,
+        fileName: p ? `${safeName(st.name)} - ${safeName(p.label)}.mp4` : safeName(st.name) + '.mp4',
+        opts: { width: W, height: H, fps: st.fps, codec, bitrate: p ? recommendedBitrate(W, H, st.fps, codec) : st.bitrate, from, to, fit: fitFor(W, H), offsetX: st.offset, loudness: loudnessFor(p || getPreset(st.presetId)) },
+      });
+    }
+    const n = Q.pending().length;
+    showMsg('ok', `Dodano do kolejki (${list.length}). W kolejce: <b>${n}</b>. <button type="button" class="kx-link" data-act="qstart">Renderuj kolejkę teraz</button> · <button type="button" class="kx-link" data-act="qopen">Pokaż kolejkę</button>`);
+    msg.querySelector('[data-act="qstart"]')?.addEventListener('click', async () => { if (await Q.startQueue()) { close(); Q.openQueueDialog(); } });
+    msg.querySelector('[data-act="qopen"]')?.addEventListener('click', () => { close(); Q.openQueueDialog(); });
+  });
   overlay.addEventListener('pointerdown', e => { if (e.target === overlay && !st.exporting) close(); });
 
   sync();

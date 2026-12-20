@@ -486,9 +486,9 @@ export const mixer = {
     return { ...readAnalysers(ch.analysers), gr: Math.min(0, ch.comp.reduction || 0) };
   },
   /** Miks offline przedziału [from, to) projektu → stereo AudioBuffer @ project.sampleRate. */
-  async renderOffline(from = 0, to = projectDuration(store.project)) {
-    const project = store.project;
-    const sr = projectSR();
+  async renderOffline(from = 0, to = null, project = store.project) {
+    if (to == null) to = projectDuration(project);
+    const sr = project.sampleRate || DEFAULT_SR;
     await Promise.all(audibleClips(project).map(({ clip }) => decodeMedia(clip.mediaId)));
     // eksport czeka na odszumione wersje (podgląd w tym czasie gra oryginał)
     await Promise.all(audibleClips(project).filter(({ clip }) => clip.audio?.denoise?.enabled && buffers.get(clip.mediaId) && clip.start < to && clipEnd(clip) > from)
@@ -498,12 +498,15 @@ export const mixer = {
     const { master, limiter } = makeMaster(off);
     limiter.connect(off.destination);
     buildGraph(off, project, from, to, 0, master);
+    updateSolo(store.project); // migawka z kolejki nie zmienia stanu solo podglądu
     return off.startRendering();
   },
   /** Czy projekt zawiera słyszalne klipy w przedziale. */
-  hasAudio(from = 0, to = Infinity) {
+  hasAudio(from = 0, to = Infinity, project = store.project) {
+    updateSolo(project);
+    const r = audibleClips(project).some(({ clip, track }) => trackLevel(track) > 0 && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
     updateSolo(store.project);
-    return audibleClips(store.project).some(({ clip, track }) => trackLevel(track) > 0 && !clip.audio?.mute && clip.start < to && clipEnd(clip) > from);
+    return r;
   },
   get context() { return ctx; },
 };
