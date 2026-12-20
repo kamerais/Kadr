@@ -69,6 +69,7 @@ function pageActions(id) {
       store.update(p => { for (const t of p.tracks) for (const c of t.clips) if (ids.includes(c.id)) c.color = JSON.parse(JSON.stringify(gradeClipboard)); }, 'paste-grade');
       toast(`Wklejono korekcję do ${ids.length} klip(ów)`, { kind: 'ok' });
     }, 'Wklej skopiowaną korekcję do zaznaczonych klipów'),
+    act('sparkles', 'Dopasuj kolor', () => import('../tools/colormatch.js').then(m => m.openColorMatch()), 'Dopasuj kolor zaznaczonych klipów do innego ujęcia jednym kliknięciem'),
     act('reset', 'Zeruj', () => { const c = sel(); if (!c) return; store.update(p => { for (const t of p.tracks) { const x = t.clips.find(k => k.id === c.id); if (x) x.color = DEFAULT_COLOR(); } }, 'reset-grade'); }, 'Przywróć neutralny kolor zaznaczonego klipu'),
   ];
   if (id === 'audio') return [
@@ -77,6 +78,7 @@ function pageActions(id) {
   if (id === 'cut') return [
     act('split', 'Podziel', () => window.__kadrUI?.timeline?.split(), 'Podziel w głowicy (S)'),
     act('ripple', 'Usuń z luką', () => window.__kadrUI?.timeline?.deleteSelection(true), 'Usuń zaznaczone i zamknij lukę (Shift+Delete)'),
+    act('razor', 'Wykryj ujęcia', () => import('../tools/shots.js').then(m => m.openShotDetection()), 'Znajdź cięcia w gotowym nagraniu i podziel klip na ujęcia'),
   ];
   return [];
 }

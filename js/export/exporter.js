@@ -84,6 +84,7 @@ const abortErr = () => new DOMException('Eksport anulowany', 'AbortError');
  *        (domyślnie: poziom→pion 'auto', pion→poziom 'blur', inaczej 'contain')
  * @param {number} [o.offsetX=0] – przesunięcie kadru -1…1 dla 'center' (dla 'auto' – lekka poprawka)
  * @param {object} [o.reframe] – gotowa analiza z analyzeReframe() (inaczej liczona tutaj dla fit 'auto')
+ * @param {{target:number, truePeak?:number}} [o.loudness] – normalizacja głośności miksu (LUFS, dBTP); brak = bez zmian
  * @returns {Promise<Blob>} video/mp4
  */
 export async function exportVideo(o = {}) {
@@ -124,7 +125,7 @@ export async function exportVideo(o = {}) {
     const vElapsed = extra.videoElapsed;
     const rate = vElapsed > 0 ? frame / vElapsed : 0;
     const eta = phase === 'video' && rate > 0 ? (total - frame) / rate : phase === 'done' ? 0 : null;
-    try { onProgress({ phase, frame, total, progress, sub: extra.sub, elapsed, eta, fps: rate, hardware: sup.hardware, codec: codec.id }); } catch { /* ignore */ }
+    try { onProgress({ phase, frame, total, progress, sub: extra.sub, loudness: extra.loudness, elapsed, eta, fps: rate, hardware: sup.hardware, codec: codec.id }); } catch { /* ignore */ }
   };
 
   const target = new BufferTarget();
@@ -140,13 +141,19 @@ export async function exportVideo(o = {}) {
   output.addVideoTrack(videoSource, { frameRate: num / den });
 
   // Audio – miks offline tym samym grafem co podgląd.
-  let audioBuffer = null, audioSource = null, audioCodec = null;
+  let audioBuffer = null, audioSource = null, audioCodec = null, loudnessInfo = null;
   if (o.audio !== false && mixer.hasAudio(from, to, project)) {
     report('audio', 0, { sub: 0 });
     audioCodec = await pickAudioCodec(project.sampleRate || 48000);
     if (audioCodec) {
       audioBuffer = await mixer.renderOffline(from, to, project);
       if (signal?.aborted) throw abortErr();
+      // Normalizacja głośności pod platformę (LUFS zintegrowane + limiter true-peak).
+      if (Number.isFinite(o.loudness?.target)) {
+        report('audio', 0, { sub: 0.5, loudness: true });
+        const { normalizeLoudness } = await import('../audio/loudness.js');
+        loudnessInfo = normalizeLoudness(audioBuffer, audioBuffer.sampleRate, { target: o.loudness.target, truePeak: o.loudness.truePeak ?? -1 });
+      }
       audioSource = new AudioBufferSource({ codec: audioCodec, quality: new Quality({ bitrate: AUDIO_BITRATE }) });
       output.addAudioTrack(audioSource);
     } else console.warn('[export] brak kodera AAC/Opus – eksport bez dźwięku');
@@ -207,7 +214,7 @@ export async function exportVideo(o = {}) {
   }
   report('done', total);
   const blob = new Blob([target.buffer], { type: 'video/mp4' });
-  blob.exportInfo = { width, height, fps, codec: codec.id, fit: fitMode, faces: !!path?.faces, hardware: sup.hardware, audioCodec, frames: total, seconds: (performance.now() - t0) / 1000 };
+  blob.exportInfo = { width, height, fps, codec: codec.id, fit: fitMode, faces: !!path?.faces, hardware: sup.hardware, audioCodec, loudness: loudnessInfo, frames: total, seconds: (performance.now() - t0) / 1000 };
   return blob;
 }
 

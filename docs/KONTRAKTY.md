@@ -89,7 +89,42 @@ Teksty interfejsu po polsku.
 - Migawka automatyczna najwyżej co 3 min pracy (i przy schowaniu okna), wersje z nazwą ręcznie (Ctrl+Alt+S); przerzedzanie automatycznych (2 h wszystkie, 2 dni co 30 min, potem 1 dziennie, maks. 60).
 - `restoreVersion(v)` – zwykłe `store.update(…, 'restore')` (cofalne), przedtem migawka „Przed przywróceniem”. Zdarzenie `history:changed {projectId}`.
 
-## Moduły 0.4
+## Moduły 0.4 (narzędzia montażysty)
+### Wykrywanie ujęć – `js/tools/shots.js`
+- `analyzeShots(mediaId, from, to, {onProgress, signal})` – każda klatka źródła w 64×36 (mediabunny `CanvasSink`), krzywa zmian (histogram RGB 512 + siatka jasności 8×6), cache w pamięci.
+- `pickCuts(analiza, czułość 0…1, minShot)` – lokalne maksima ponad średnią+k·odchylenie otoczenia i próg; `applyCuts(clipId, czasy, {split, markers})` – jeden krok cofania, dzieli też połączony dźwięk.
+- `openShotDetection(clip?)` (strona Cięcie, menu klipu), `detectAndSplit(clipId, opts)` (dla reżysera AI).
+### Mikser – `js/audio/mixer.js`, `js/audio/trackmixer.js`
+- Szyna ścieżki: głośność/mute/solo → `track.eq {on, hpf, low, lowFreq, mid, midFreq, midQ, high, highFreq}` → `track.comp {on, threshold, ratio, attack, release, makeup}` → `track.pan` → mierniki. Ten sam graf w podglądzie i eksporcie. Kompresor zawsze w torze (wył. = 1:1), żeby opóźnienie było jednakowe.
+- `mixer.getTrackLevels(trackId) → {l, r, lRms, rRms, gr}`, `trackEqResponse(track, freqs)`, `TRACK_EQ_DEFAULT/TRACK_COMP_DEFAULT`.
+### Dopasowanie koloru – `js/tools/colormatch.js`
+- `matchColor(target, ref) → {color, before, after}`: 3 klatki każdego klipu przez prawdziwy `COLOR_SHADER` (fx/runner), statystyki Lab, przeszukiwanie po współrzędnych (ekspozycja, kontrast, temperatura, odcień, nasycenie, cienie/światła, lift/gain RGB). `openColorMatch(ids?)` (strona Kolor, menu klipu).
+### Podgląd przejść na żywo – `js/fx/livepreview.js`
+- `startTransitionPreview(type) → stop()`: hover w bibliotece/panelu przejść gra przejście w podglądzie programu na cięciu zaznaczonego klipu (albo najbliższym głowicy), z kopii projektu – projekt się nie zmienia.
+### Archiwum projektu – `js/tools/archive.js`
+- `archiveProject({usedOnly})` → folder `<Nazwa> (archiwum)/` z `<Nazwa>.kadr.json` i `media/`; media dostają `archivePath`. File System Access API (`showDirectoryPicker`).
+- `relinkFromFolder({onlyMissing})` – dopasowanie: `archivePath` → nazwa + rozmiar → nazwa; `openArchive()`; pasek „Brakuje N plików” w bibliotece mediów; menu „Archiwum” w pasku górnym.
+
+## Moduły 0.4 (rytm, głośność, warstwy, zagnieżdżenia, usuwanie tła, skróty)
+### Rytm muzyki – `js/audio/beats.js` (czyste funkcje), `js/audio/beatsui.js` (okno)
+- `detectBeats(AudioBuffer|Float32Array[], sr, {from,to}) → {bpm, confidence, beats:[{t (s źródła), strength, bar 0–3}]}`; `pickBeats`, `rescaleBeats(res, 2|0.5)`.
+- Wynik to tylko PROPOZYCJE: okno pokazuje je na przebiegu, pozwala odsłuchać z metronomem, zmienić gęstość/próg/przesunięcie i dopiero po zatwierdzeniu dodaje znaczniki. Nic nie jest cięte automatycznie.
+- Znacznik rytmu: `{id, t, label, note, kind:'beat', bar, strength}` w `project.markers` (przyciąganie jak zwykłe znaczniki; oś rysuje je jako krótkie kreski). `removeBeatMarkers(from,to)`.
+### Głośność – `js/audio/loudness.js`, `js/audio/loudnessui.js`
+- `measureLoudness` (ITU-R BS.1770-4: filtr K, bramkowanie −70/−10, true peak 4×, LRA), `normalizeLoudness(buf, sr, {target, truePeak})` (wzmocnienie + limiter true-peak z wyprzedzeniem, maks. +24 dB).
+- `exportVideo({..., loudness:{target, truePeak}})`; `blob.exportInfo.loudness`. Okno eksportu: pole „Głośność” (`localStorage['kadr.export.loudness']`: platform|-14|-16|-23|off; „wg platformy” = −14 LUFS, preset może mieć `loudness`). Strona Audio: przycisk „LUFS”.
+### Warstwy korekcyjne i zagnieżdżenia – `js/core/compound.js`, `js/ui/nest.js`
+- Klip `type:'adjust'` na ścieżce wideo: kompozytor stosuje jego kolor i efekty do już złożonego obrazu pod nim (`Compositor.applyAdjustment`), krycie = siła.
+- `project.compounds[id] = {id, name, duration, tracks}`; klip `type:'compound', compoundId` pokazuje [in, in+duration·speed) swojej osi. Obraz: `gather` rekurencyjnie (maks. 4 poziomy) → `src.nested` → `Compositor.renderLayers` do bufora. Dźwięk: `flattenCompoundAudio` (wirtualne klipy `${outer}~${inner}` na szynie ścieżki zewnętrznej).
+- `nestSelection(ids)`, `unnestClip(id)`, `addAdjustmentLayer(t, dur)`. Kompozytor składa teraz do bufora roboczego (`renderLayers(layers, target, W, H)`), a na końcu kopiuje na ekran.
+- Menu osi czasu: `menuExtras.clip/empty` w `js/ui/timeline.js` (rejestracja w `js/ui/tools.js`).
+### Usuwanie tła (OPCJONALNE, domyślnie wyłączone) – `js/bg/*`
+- `clip.bgRemove = {enabled, model:'portrait'|'general', mode:'transparent'|'blur'|'color', color, threshold, softness, grow}`.
+- Lokalnie i za darmo: transformers.js (`vendor/transformers`) w Web Workerze `js/bg/bg.worker.js`, WebGPU (zapasowo wasm); modele z huggingface.co w cache przeglądarki: `Xenova/modnet` (szybki, ludzie) albo `onnx-community/BiRefNet_lite-ONNX` (dokładny). Bez API i tokenów.
+- `matteFor(clip, frame, srcT, mode)` → `src.matte` → `Compositor.applyMatte` (próg, miękkość, rozszerzenie krawędzi, tło przezroczyste/rozmyte/kolor). Podgląd przy odtwarzaniu nie czeka (najbliższa gotowa maska), eksport liczy maskę dla każdej klatki. Tryb testowy: `?bgMock=1`.
+### Skróty – `js/ui/shortcuts.js`
+- `ACTIONS` (id, grupa, opis, run), układy `PRESETS` kadr | premiere | davinci, własne zmiany w `localStorage['kadr.keymap.v1'] = {preset, overrides:{actionId:[combo]}}`. Zapis skrótu: `Ctrl+Alt+Shift+Klawisz`, litery/cyfry z `e.code` (niezależne od układu klawiatury). `openKeymapEditor()` (przycisk ⓘ na pasku, Ctrl+Alt+K).
+## Moduły 0.4 – śledzenie, kluczowanie, multikamera, tytuły, kolejka
 ### Śledzenie ruchu – `js/track/*`
 - `clip.trackers = [{id, name, color, w, h, samples:[[s, x, y, conf]]}]` – na klipie wideo; `s` = czas ŹRÓDŁA, `x/y` = środek obiektu jako ułamek klatki źródła (y od góry). Przesunięcie/przycięcie/podział klipu nie psuje ścieżki.
 - Podążanie: `clip.follow = {trackerId, ref:{x,y}}` (cały klip, np. tekst) i `effect.follow = {trackerId, ref}` (obszar efektu z `region` albo maska rysowana). `ref` = punkt śledzenia (px projektu względem środka) w chwili podpięcia; przesunięcie = punkt(t) − ref.

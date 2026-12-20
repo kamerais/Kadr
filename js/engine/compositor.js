@@ -51,6 +51,35 @@ const FS_CROSSFADE = `#version 300 es
 precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_from; uniform sampler2D u_to; uniform float u_progress;
 void main(){ outColor = mix(texture(u_from, v_uv), texture(u_to, v_uv), clamp(u_progress,0.0,1.0)); }`;
 
+// Maska z segmentacji (usuwanie tła AI): u_mask – surowy obraz maski w skali szarości (wiersz 0 = góra, jasność = postać).
+const FS_MATTE = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor;
+uniform sampler2D u_src; uniform sampler2D u_mask; uniform sampler2D u_bg;
+uniform float u_thr; uniform float u_soft; uniform float u_mode; uniform vec3 u_color; uniform float u_grow;
+uniform vec2 u_res;
+float maskAt(vec2 uv){ return texture(u_mask, vec2(uv.x, 1.0-uv.y)).r; }
+void main(){
+  vec4 c = texture(u_src, v_uv);
+  // lekkie rozszerzenie/zwężenie krawędzi: min/max z 4 sąsiadów
+  vec2 px = u_grow / max(u_res, vec2(1.0));
+  float m0 = maskAt(v_uv);
+  float a = maskAt(v_uv + vec2(px.x, 0.0)), b = maskAt(v_uv - vec2(px.x, 0.0)), d = maskAt(v_uv + vec2(0.0, px.y)), e = maskAt(v_uv - vec2(0.0, px.y));
+  float m = u_grow >= 0.0 ? max(m0, max(max(a, b), max(d, e))) : min(m0, min(min(a, b), min(d, e)));
+  m = smoothstep(u_thr - u_soft, u_thr + u_soft, m);
+  if (u_mode < 0.5) outColor = c * m;
+  else if (u_mode < 1.5) outColor = c * m + vec4(u_color, 1.0) * (1.0 - m);
+  else outColor = c * m + texture(u_bg, v_uv) * (1.0 - m);
+}`;
+const FS_BLUR9 = `#version 300 es
+precision highp float; in vec2 v_uv; out vec4 outColor; uniform sampler2D u_src; uniform vec2 u_dir; uniform vec2 u_res;
+void main(){
+  vec2 o = u_dir / u_res;
+  vec4 s = texture(u_src, v_uv) * 0.2270270270;
+  s += (texture(u_src, v_uv + o * 1.3846153846) + texture(u_src, v_uv - o * 1.3846153846)) * 0.3162162162;
+  s += (texture(u_src, v_uv + o * 3.2307692308) + texture(u_src, v_uv - o * 3.2307692308)) * 0.0702702703;
+  outColor = s;
+}`;
+
 const safeCall = (fn, fb) => { try { return fn(); } catch { return fb; } };
 const colorIsDefault = (() => {
   const d = JSON.stringify(DEFAULT_COLOR());
@@ -242,15 +271,54 @@ export class Compositor {
    */
   processLayer(layer, W, H) {
     const { clip, localT, src } = layer;
-    const raw = this.upload(src);
-    if (!raw) return null;
-    // Rozmiar roboczy: natywny, ale nie większy niż potrzebny do wypełnienia kadru przy bieżącej skali.
-    const scale = Math.max(1, Math.abs(+valueAt(clip, 'transform.scale', localT) || 1));
-    const fit = Math.min(W / raw.w, H / raw.h) * scale;
-    const k = Math.min(1, fit);
-    const w = Math.max(2, Math.round(raw.w * k)), h = Math.max(2, Math.round(raw.h * k));
+    if (!src || src.adjust) return null;
+    let cur, w, h;
+    if (src.nested) {
+      // zagnieżdżenie: jego warstwy składane do przezroczystego bufora w rozmiarze projektu (już w orientacji GL)
+      cur = this.fbo(W, H); w = W; h = H;
+      this.bindTarget(cur); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      this.renderLayers(src.nested, cur, W, H);
+    } else {
+      const raw = this.upload(src);
+      if (!raw) return null;
+      // Rozmiar roboczy: natywny, ale nie większy niż potrzebny do wypełnienia kadru przy bieżącej skali.
+      const scale = Math.max(1, Math.abs(+valueAt(clip, 'transform.scale', localT) || 1));
+      const fit = Math.min(W / raw.w, H / raw.h) * scale;
+      const k = Math.min(1, fit);
+      w = Math.max(2, Math.round(raw.w * k)); h = Math.max(2, Math.round(raw.h * k));
+      cur = this.pass(FS_IMPORT, raw.tex, w, h, { u_opaque: src.opaque ? 1 : 0 });
+      if (src.matte) { const m = this.applyMatte(cur, src.matte, w, h); if (m) { this.release(cur); cur = m; } }
+    }
+    return this.fxChain(cur, w, h, clip, localT);
+  }
 
-    let cur = this.pass(FS_IMPORT, raw.tex, w, h, { u_opaque: src.opaque ? 1 : 0 });
+  /**
+   * Maska postaci (usuwanie tła): matte = {image, width, height, key, threshold, softness, grow, mode:'transparent'|'color'|'blur', color:[r,g,b]}.
+   * Zwraca nowe FBO albo null.
+   */
+  applyMatte(cur, matte, w, h) {
+    const mtex = this.upload({ key: matte.key, image: matte.image, width: matte.width, height: matte.height, static: !!matte.static });
+    if (!mtex) return null;
+    const mode = matte.mode === 'color' ? 1 : matte.mode === 'blur' ? 2 : 0;
+    let bg = null;
+    if (mode === 2) {
+      const sw = Math.max(2, Math.round(w / 6)), sh = Math.max(2, Math.round(h / 6));
+      bg = this.pass(FS_PASSTHROUGH, cur.tex, sw, sh, {});
+      for (let i = 0; i < 3 && bg; i++) {
+        const a = this.pass(FS_BLUR9, bg.tex, sw, sh, { u_dir: [1 + i, 0] }); if (a) { this.release(bg); bg = a; }
+        const b = this.pass(FS_BLUR9, bg.tex, sw, sh, { u_dir: [0, 1 + i] }); if (b) { this.release(bg); bg = b; }
+      }
+    }
+    const out = this.pass(FS_MATTE, cur.tex, w, h, {
+      u_thr: matte.threshold ?? 0.5, u_soft: Math.max(0.001, matte.softness ?? 0.08), u_mode: mode,
+      u_color: matte.color || [0, 0, 0], u_grow: matte.grow ?? 0,
+    }, { u_mask: mtex.tex, ...(bg ? { u_bg: bg.tex } : { u_bg: cur.tex }) });
+    this.release(bg);
+    return out;
+  }
+
+  /** Korekcja kolorów + efekty klipu na buforze (premultiplied). Zwalnia wejście, zwraca wynik. */
+  fxChain(cur, w, h, clip, localT) {
     const step = (fs, uniforms) => {
       const nxt = this.pass(fs, cur.tex, w, h, uniforms);
       if (nxt) { this.release(cur); cur = nxt; }
@@ -282,6 +350,17 @@ export class Compositor {
       step(def.frag, u);
     }
     return cur;
+  }
+
+  /** Warstwa korekcyjna: kolor/efekty na kopii tego, co już złożone w `acc`, z powrotem z kryciem klipu. */
+  applyAdjustment(L, acc, W, H) {
+    const copy = this.pass(FS_PASSTHROUGH, acc.tex, W, H, {});
+    if (!copy) return;
+    const out = this.fxChain(copy, W, H, L.clip, L.localT);
+    let op = +valueAt(L.clip, 'transform.opacity', L.localT); if (!Number.isFinite(op)) op = 1;
+    // krycie = siła korekty: wynik = przetworzone·op + pod spodem·(1−op)
+    this._blit(out.tex, acc, Math.max(0, Math.min(1, op)));
+    this.release(out);
   }
 
   /** Macierz 3x3 (kolumnowa) mapująca kwadrat [-1,1]² źródła na NDC celu (W×H) wg transformu klipu. */
@@ -344,12 +423,24 @@ export class Compositor {
     this.project = project; // dla podążania za śledzonym obiektem
     this.resize(W, H);
     this.frameNo++;
+    // składanie do bufora roboczego (warstwy korekcyjne czytają to, co już złożone), na końcu kopia na ekran
+    const acc = this.fbo(W, H);
+    this.bindTarget(acc);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    this.renderLayers(layers, acc, W, H);
     this.bindTarget(null);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    this._blit(acc.tex, null);
+    this.release(acc);
+    if (this.frameNo % 60 === 0) this._gcFbos();
+  }
 
+  /** Składa warstwy (od dołu do góry) na celu `target` (FBO W×H). */
+  renderLayers(layers, target, W, H) {
     for (const L of layers) {
       if (!L.src && !L.transition) continue;
       try {
+        if (L.src?.adjust) { this.applyAdjustment(L, target, W, H); continue; }
         if (L.transition) {
           const T = L.transition;
           const from = this.layerToFrame(T.from, W, H);
@@ -362,29 +453,28 @@ export class Compositor {
           if (!mixed) mixed = this.pass(FS_CROSSFADE, null, W, H, u, texs);
           this.release(from); this.release(to);
           // wynik jest już w przestrzeni kadru – rysujemy 1:1
-          this._blit(mixed.tex, null);
+          this._blit(mixed.tex, target);
           this.release(mixed);
         } else {
           const p = this.processLayer(L, W, H);
           if (!p) continue;
-          this.place(p.tex, L.src.width, L.src.height, L.clip, L.localT, null, W, H);
+          this.place(p.tex, L.src.width, L.src.height, L.clip, L.localT, target, W, H);
           this.release(p);
         }
       } catch (e) {
         warnOnce('layer:' + e.message, 'błąd renderu warstwy', e);
       }
     }
-    if (this.frameNo % 60 === 0) this._gcFbos();
   }
 
-  _blit(tex, target) {
+  _blit(tex, target, opacity = 1) {
     const gl = this.gl;
     const P = this.program(FS_COPY, VS_FULL);
     this.bindTarget(target);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(P.prog);
     this.bindTex(P, 'u_src', tex, 0);
-    this.setUniform(P, 'u_opacity', 1);
+    this.setUniform(P, 'u_opacity', opacity);
     this.draw();
     gl.disable(gl.BLEND);
   }

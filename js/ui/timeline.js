@@ -13,6 +13,9 @@ import { peaksFor, onPeaks, PEAKS_PER_SEC } from './waveforms.js';
 import * as E from './edit.js';
 
 export const dragState = { payload: null }; // ustawiane przez bibliotekę mediów przy dragstart: {kind:'media', mediaId}
+/** Dodatkowe pozycje menu kontekstowego od innych modułów: clip(clip, track, t) / empty(t, track) → item[] (zob. js/ui/tools.js). */
+export const menuExtras = { clip: [], empty: [] };
+const extraItems = (list, ...args) => list.flatMap(fn => { try { return fn(...args) || []; } catch (e) { console.warn(e); return []; } });
 
 const RULER_H = 30, HEAD_W = 176, PAD_BOTTOM = 48;
 const TRACK_H = { video: 64, audio: 52 };
@@ -286,8 +289,9 @@ function draw() {
   // znaczniki – linie
   for (const m of p.markers || []) {
     const x = Math.round(t2x(m.t)) + .5; if (x < -1 || x > W + 1) continue;
-    ctx.strokeStyle = m.id === selectedMarker ? 'rgba(255,200,87,.75)' : 'rgba(255,200,87,.28)';
-    ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
+    const beat = m.kind === 'beat';
+    ctx.strokeStyle = m.id === selectedMarker ? 'rgba(255,200,87,.75)' : beat ? (m.bar === 0 ? 'rgba(62,199,184,.3)' : 'rgba(62,199,184,.13)') : 'rgba(255,200,87,.28)';
+    ctx.setLineDash(beat ? [2, 5] : [3, 4]); ctx.beginPath(); ctx.moveTo(x, RULER_H); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
   }
   // linia przyciągania
   if (snapLine != null) {
@@ -348,6 +352,11 @@ function drawRuler({ major, minor }, fps) {
   for (const m of store.project.markers || []) {
     const x = Math.round(t2x(m.t)); if (x < -120 || x > W + 4) continue;
     const on = m.id === selectedMarker;
+    if (m.kind === 'beat' && !on) { // znacznik rytmu: mała kreska bez etykiety (może ich być kilkaset)
+      ctx.fillStyle = colors.accent2 || '#3ec7b8'; ctx.globalAlpha = m.bar === 0 ? .95 : .55;
+      ctx.fillRect(x - 1, m.bar === 0 ? 16 : 21, 2, m.bar === 0 ? 12 : 7); ctx.globalAlpha = 1;
+      continue;
+    }
     ctx.fillStyle = colors.warn; ctx.globalAlpha = on ? 1 : .85;
     ctx.beginPath(); ctx.moveTo(x - 5, 15); ctx.lineTo(x + 5, 15); ctx.lineTo(x + 5, 23); ctx.lineTo(x, 28); ctx.lineTo(x - 5, 23); ctx.closePath(); ctx.fill();
     ctx.globalAlpha = 1;
@@ -377,6 +386,8 @@ function shade(hex, amt) { // amt -1..1
 }
 function clipColor(c, track) {
   if (c.type === 'template') return colors.template;
+  if (c.type === 'adjust') return '#8a6a2a';
+  if (c.type === 'compound') return '#4b5a78';
   return track.kind === 'audio' ? colors.audio : colors.video;
 }
 function clipLabel(c) {
@@ -403,7 +414,7 @@ function drawClip(c, r, x0, x1, selected) {
   ctx.save(); roundRect(x0 + .5, y, w - 1, hh, 5); ctx.clip();
   const media = c.mediaId ? store.project.media.find(m => m.id === c.mediaId) : null;
   const bodyY = y + 17, bodyH = hh - 17;
-  if (c.type === 'template') {
+  if (c.type === 'template' || c.type === 'adjust' || c.type === 'compound') {
     ctx.fillStyle = stripes; ctx.fillRect(cx0, y, cx1 - cx0, hh);
   } else if (media && media.kind !== 'audio' && r.track.kind === 'video' && w > 8 && bodyH > 12) {
     drawFilmstrip(c, media, x0, cx0, cx1, bodyY, bodyH);
@@ -439,6 +450,8 @@ function drawClip(c, r, x0, x1, selected) {
   const badges = [];
   if (c.effects?.length) badges.push('fx ' + c.effects.length);
   if (c.speed && c.speed !== 1) badges.push(c.speed + '×');
+  if (c.type === 'compound') badges.push('zagnieżdż.');
+  if (c.bgRemove?.enabled) badges.push('bez tła');
   if (c.audio?.mute) badges.push('wycisz.');
   let tx = Math.max(x0, 0) + 7, avail = Math.min(x1, W) - tx - 6;
   ctx.font = `600 9.5px ${colors.font}`;
@@ -866,11 +879,14 @@ function onContext(e) {
       { label: 'Podziel tutaj', icon: 'razor', disabled: locked, onClick: () => E.splitClip(c.id, t) },
       { label: 'Podziel w głowicy', icon: 'split', shortcut: 'S', disabled: locked, onClick: () => timeline.split() },
       { label: 'Duplikuj', icon: 'duplicate', shortcut: 'Ctrl+D', disabled: locked, onClick: () => E.duplicateClips() },
-      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'crossfade') },
+      c.transitionIn ? { label: 'Usuń przejście', icon: 'transition', onClick: () => E.setTransition(c.id, null) } : { label: 'Dodaj przenikanie', icon: 'transition', disabled: locked, onClick: () => E.setTransition(c.id, 'przenikanie') },
       c.link ? { label: 'Odłącz obraz od dźwięku', icon: 'link', disabled: locked, onClick: () => E.unlinkClips([c.id]) } : null,
       E.canLink(store.project, store.selection) ? { label: 'Połącz obraz z dźwiękiem', icon: 'link', onClick: () => E.linkClips(store.selection) } : null,
+      hit.row.track.kind === 'video' && E.mediaOf(store.project, c)?.kind === 'video' ? { label: 'Wykryj ujęcia i podziel…', icon: 'razor', disabled: locked, onClick: () => import('../tools/shots.js').then(m => m.openShotDetection(c)) } : null,
+      hit.row.track.kind === 'video' && c.type === 'media' && E.mediaOf(store.project, c)?.kind !== 'audio' ? { label: 'Dopasuj kolor do innego ujęcia…', icon: 'sparkles', onClick: () => import('../tools/colormatch.js').then(m => m.openColorMatch(store.selection)) } : null,
       E.canExtractAudio(store.project, c.id) ? { label: 'Wyodrębnij dźwięk na ścieżkę audio', icon: 'wave', disabled: locked, onClick: () => E.extractAudio(c.id) } : null,
       c.mediaId && !(hit.row.track.kind === 'video' && c.audio?.detached) ? { label: c.audio?.mute ? 'Włącz dźwięk klipu' : 'Wycisz klip', icon: c.audio?.mute ? 'speaker' : 'speakerOff', onClick: () => store.update(p => { const f = E.trackOf(p, c.id).clips.find(k => k.id === c.id); f.audio.mute = !f.audio.mute; }, 'clip-mute') } : null,
+      ...extraItems(menuExtras.clip, c, hit.row.track, t),
       { label: 'Zmień nazwę', icon: 'edit', onClick: async () => { const n = await promptDialog('Nazwa klipu', 'Nazwa', clipLabel(c)); if (n != null) store.update(p => { E.trackOf(p, c.id).clips.find(k => k.id === c.id).name = n; }, 'clip-rename'); } },
       '-',
       { label: 'Usuń', icon: 'trash', shortcut: 'Del', danger: true, disabled: locked, onClick: () => E.deleteClips(store.selection, false) },
@@ -881,6 +897,7 @@ function onContext(e) {
   contextMenu(e.clientX, e.clientY, [
     { label: 'Dodaj znacznik tutaj', icon: 'marker', onClick: () => { selectedMarker = E.addMarker(t); } },
     { label: 'Przesuń głowicę tutaj', icon: 'chevR', onClick: () => transport.seek(t) },
+    ...extraItems(menuExtras.empty, t, hitTrack(y)),
     '-',
     { label: 'Dodaj ścieżkę wideo', icon: 'film', onClick: () => E.addTrack('video') },
     { label: 'Dodaj ścieżkę audio', icon: 'wave', onClick: () => E.addTrack('audio') },

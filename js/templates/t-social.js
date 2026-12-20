@@ -35,7 +35,7 @@ function numberCells(ctx, value, decimals, maxValue, size) {
   return { cells, V, scale, total: cells.reduce((s, c) => s + c.w, 0) };
 }
 /** Liczba „bębnowa”: cyfry przewijają się jak w liczniku, szybkie pozycje dostają rozmycie ruchu. Rysuje od x (lewa krawędź). */
-function rollingNumber(ctx, { value, speed, decimals, maxValue, x, y, size, color }) {
+export function rollingNumber(ctx, { value, speed, decimals, maxValue, x, y, size, color }) {
   const { cells, V, scale, total } = numberCells(ctx, value, decimals, maxValue, size);
   const SPD = Math.abs(speed * scale);
   let cx = x;

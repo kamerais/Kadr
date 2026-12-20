@@ -13,7 +13,25 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
 - Proxy: lżejsze kopie ciężkich plików (540p/720p/1080p) do płynnego podglądu, eksport zawsze z oryginałów.
 - Historia wersji: automatyczne migawki co kilka minut, wersje z nazwą, przywracanie (cofalne) i otwieranie wersji jako kopii.
 
+## Zrobione (0.4 – szablony profili)
+- Profil ze zdjęciami (układ w stylu Instagrama): awatar z pierścieniem, nick ze znaczkiem, liczniki postów/obserwujących, opis, siatka 9 własnych zdjęć, animowane kliknięcie „Obserwuj” i najazd na najnowsze zdjęcie z serduszkiem; motyw jasny/ciemny.
+- Karta streamera (styl Twitch i styl Kick): awatar, nick, plakietka „NA ŻYWO”, tytuł, kategoria, widzowie, rosnąca liczba obserwujących i wyskakujące „+1 … obserwuje”.
+- Bez logo i nazw platform; zdjęcia i liczby podaje użytkownik (import z profilu nie jest możliwy bez logowania i łamałby regulamin serwisów).
+
 ## Zrobione (0.4)
+- Wykrywanie ujęć w gotowym nagraniu i podział klipu na ujęcia (czułość na żywo, znaczniki).
+- Mikser: panorama, EQ 4-pasmowy z krzywą i kompresor na ścieżkę, mierniki stereo (szczyt, RMS, przester, redukcja), presety kanału.
+- Dopasowanie koloru ujęcia do innego jednym kliknięciem.
+- Podgląd przejść na żywo w podglądzie programu + 4 nowe przejścia.
+- Archiwum projektu (zebranie plików do folderu) i ponowne łączenie przeniesionych plików.
+
+## Zrobione (0.4 – montaż, dźwięk, skróty)
+- Rytm muzyki: propozycje znaczników na uderzeniach (każde / co drugie / początek taktu, próg akcentów, przesunięcie, ×2/×½ tempa, odsłuch z metronomem) – dodawane dopiero po zatwierdzeniu, służą do przyciągania przy ręcznym cięciu.
+- Normalizacja głośności przy eksporcie pod platformę (−14 LUFS YouTube/TikTok/Instagram, −16 podcast, −23 EBU R128) z limiterem true-peak −1 dBTP; pomiar LUFS na stronie Audio.
+- Warstwy korekcyjne (kolor i efekty na wszystko pod spodem) i klipy zagnieżdżone (zagnieźdź / rozwiń, z obrazem i dźwiękiem).
+- Usuwanie tła bez green screena – OPCJONALNE, domyślnie wyłączone, lokalnie na GPU (MODNet albo BiRefNet lite), bez API.
+- Własne skróty klawiszowe + układy jak w Premiere Pro i DaVinci Resolve.
+## Zrobione (0.4, cz. 2)
 - Śledzenie ruchu: zaznaczasz obiekt na podglądzie, Kadr śledzi go w obie strony; tekst, grafika, maska albo rozmycie obszaru jadą za nim („Rozmyj obiekt”, „Etykieta przy obiekcie”).
 - Green screen: pipeta i automatyczne wykrycie koloru tła, podgląd maski, zawężenie krawędzi; maska rysowana punktami (gładka, wtapianie, odwrócenie).
 - Multikamera do podcastów i wywiadów: synchronizacja nagrań po dźwięku, siatka kamer, przełączanie 1–9 na żywo, auto-montaż wg mówiącego.
@@ -26,4 +44,6 @@ Oś czasu (cięcie, przycinanie, przesuwanie, przyciąganie, markery, undo/redo)
   transkrypcja → tłumaczenie → synteza mowy klonem głosu użytkownika (np. ElevenLabs) dopasowana czasowo do oryginału →
   eksport JEDNEGO pliku z wieloma ścieżkami audio (po jednej na język) zamiast osobnych wersji.
   Grafiki na ekranie możliwie neutralne językowo; tekst z dokumentów → przetłumaczone napisy.
+- LUT-y (.cube), maski rysowane, śledzenie obiektu (np. rozmycie osoby).
+- Edycja zawartości zagnieżdżenia bez rozwijania (osobna oś czasu w zakładce).
 - LUT-y (.cube).

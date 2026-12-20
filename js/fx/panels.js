@@ -307,9 +307,13 @@ function lookTile(lookId, label, active, onClick) {
   return tile;
 }
 function hoverAnim(el, cv, kind, id) {
-  let stop = null;
-  el.addEventListener('pointerenter', () => { stop = animateThumb(cv, kind, id); });
-  el.addEventListener('pointerleave', () => { stop?.(); stop = null; });
+  let stop = null, live = null;
+  el.addEventListener('pointerenter', () => {
+    stop = animateThumb(cv, kind, id);
+    // przejścia: odtwórz je też w podglądzie programu na prawdziwym materiale (cięcie zaznaczonego klipu / przy głowicy)
+    if (kind === 'transition') import('./livepreview.js').then(m => { if (stop) live = m.startTransitionPreview(id); });
+  });
+  el.addEventListener('pointerleave', () => { stop?.(); stop = null; live?.(); live = null; });
 }
 
 // ------------------------------------------------------------------ panel Efekty
@@ -517,7 +521,8 @@ export function renderFxLibrary(el) {
   const search = h('input.kfx-search', { type: 'search', placeholder: 'Szukaj efektów, przejść, looków…', value: libQuery });
   const chips = h('div.kfx-seg.small.kfx-chips');
   const list = h('div.kfx-lib-list');
-  root.append(h('div.kfx-lib-top', h('label.kfx-search-wrap', ico('search', 14), search), chips), list);
+  const adjBtn = h('button.kfx-adjust', { type: 'button', title: 'Pusty klip nad wszystkimi ścieżkami: jego kolor i efekty działają na wszystko pod nim (w głowicy albo na długość zaznaczenia)', onclick: () => import('../ui/nest.js').then(m => m.addAdjustmentLayer()) }, ico('plus', 13), 'Warstwa korekcyjna');
+  root.append(h('div.kfx-lib-top', h('label.kfx-search-wrap', ico('search', 14), search), chips, adjBtn), list);
   const FILTERS = [['all', 'Wszystko'], ['effect', 'Efekty'], ['transition', 'Przejścia'], ['look', 'Looki']];
   for (const [f, l] of FILTERS) chips.append(h('button' + (libFilter === f ? '.on' : ''), { type: 'button', onclick: () => { libFilter = f; [...chips.children].forEach((b, i) => b.classList.toggle('on', FILTERS[i][0] === f)); fill(); } }, l));
   search.addEventListener('input', () => { libQuery = search.value; fill(); });
