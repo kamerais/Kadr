@@ -66,6 +66,12 @@ const P = {
   mixer: '<path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="12" width="4" height="3" rx="1" fill="currentColor"/><rect x="10" y="7" width="4" height="3" rx="1" fill="currentColor"/><rect x="16" y="14" width="4" height="3" rx="1" fill="currentColor"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  target: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  track: '<rect x="13" y="4" width="7" height="7" rx="1.5"/><path d="M4 20c3-1 4-4 6-7s3-3.5 4.5-3.5" stroke-dasharray="2.5 2.5"/><circle cx="4" cy="20" r="1.5" fill="currentColor"/>',
+  multicam: '<rect x="2.5" y="4.5" width="8.5" height="6.5" rx="1.5"/><rect x="13" y="4.5" width="8.5" height="6.5" rx="1.5"/><rect x="2.5" y="13" width="8.5" height="6.5" rx="1.5"/><rect x="13" y="13" width="8.5" height="6.5" rx="1.5" fill="currentColor" opacity=".35"/>',
+  queue: '<rect x="3.5" y="4" width="17" height="4.5" rx="1.2"/><rect x="3.5" y="10" width="17" height="4.5" rx="1.2"/><path d="M3.5 18.5h10"/><path d="M17 16.5l3 2-3 2z" fill="currentColor"/>',
+  pipette: '<path d="M14.5 4.5l5 5M17 2.5a2.1 2.1 0 0 1 3 3l-2.5 2.5-3-3z"/><path d="M14.5 7.5L5 17l-1 3 3-1 9.5-9.5"/>',
+  text: '<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>',
 };
 
 
