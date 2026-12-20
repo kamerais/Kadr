@@ -716,6 +716,31 @@ void main() {
 ];
 
 export const EFFECTS = Object.fromEntries(EFFECT_LIST.map(e => [e.type, e]));
+// Maska rysowana: punkty (effect.points: [[x, y]] – ułamek kadru klipu, y od góry) → wygładzony wielokąt w uniformie.
+EFFECTS['maska-rysowana'].uniforms = (fx, { shift, w, h } = {}) => maskPolygonUniforms(fx, shift, w && h ? w / h : 16 / 9);
+const MAX_PTS = 64;
+/** Punkty maski po wygładzeniu (Catmull-Rom, zamknięta), w ułamkach kadru – wspólne dla shadera i edytora. */
+export function maskOutline(points, smooth = true) {
+  const n = points?.length || 0;
+  if (n < 3 || !smooth) return (points || []).slice(0, MAX_PTS);
+  const per = Math.max(1, Math.floor(MAX_PTS / n)), out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = points[(i - 1 + n) % n], p1 = points[i], p2 = points[(i + 1) % n], p3 = points[(i + 2) % n];
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  return out.slice(0, MAX_PTS);
+}
+function maskPolygonUniforms(fx, shift, asp) {
+  const pts = maskOutline(fx.points || [], (fx.params?.smooth ?? 1) > 0.5);
+  const arr = new Float32Array(MAX_PTS * 2);
+  const sx = shift?.x || 0, sy = shift?.y || 0;
+  pts.forEach((p, i) => { arr[i * 2] = (p[0] + sx) * asp; arr[i * 2 + 1] = p[1] + sy; });
+  return { u_pts: arr, u_n: pts.length };
+}
 export const EFFECT_CATEGORIES = { filtr: 'Filtry', efekt: 'Efekty', stylizacja: 'Stylizacje', retro: 'Retro' };
 
 /** Domyślne parametry efektu (do clip.effects[].params). */

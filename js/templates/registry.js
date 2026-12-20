@@ -6,11 +6,12 @@ import { SOCIAL_TEMPLATES } from './t-social.js';
 import { PROFILE_TEMPLATES } from './t-profiles.js';
 import { TEXT_TEMPLATES } from './t-text.js';
 import { SUBTITLE_TEMPLATES } from './t-subtitle.js';
+import { TITLE_TEMPLATES } from './t-titles.js';
 import { MAP_TEMPLATES } from './t-map.js';
 import { withFont } from './anim.js';
 
 const ORDER = ['document-highlight', 'counter', 'subscribe', 'video-page', 'channel-badge', 'photo-profile', 'stream-follow', 'stream-follow-neon', 'title', 'lower-third', 'quote', 'list', 'progress-bar', 'arrow-callout', 'map-pin', 'travel-map'];
-const all = [...DOC_TEMPLATES, ...SOCIAL_TEMPLATES, ...PROFILE_TEMPLATES, ...TEXT_TEMPLATES, ...SUBTITLE_TEMPLATES, ...MAP_TEMPLATES].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
+const all = [...DOC_TEMPLATES, ...SOCIAL_TEMPLATES, ...PROFILE_TEMPLATES, ...TEXT_TEMPLATES, ...TITLE_TEMPLATES, ...SUBTITLE_TEMPLATES, ...MAP_TEMPLATES].sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
 
 // Wspólny parametr każdego widocznego szablonu: czcionka (pusta = domyślna Kadru). Pobrane z Google Fonts – js/fonts.
 const FONT_PARAM = { key: 'fontFamily', label: 'Czcionka', type: 'font', default: '' };
