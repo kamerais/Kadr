@@ -146,7 +146,6 @@ body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select:
 #preview-canvas { position: absolute; background: #000; box-shadow: 0 10px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.04); image-rendering: auto; }
 .viewer-frame { position: absolute; pointer-events: none; }
 .viewer-zoom { position: absolute; right: 10px; top: 8px; font: 600 10px var(--mono); color: var(--text-2); background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
-.safe-overlay { position: absolute; pointer-events: none; }
 .safe-action, .safe-title { position: absolute; border: 1px dashed rgba(255,255,255,.45); }
 .safe-action { inset: 3.5%; }
 .safe-title { inset: 5%; border-color: rgba(255,200,87,.55); }
@@ -158,7 +157,7 @@ body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select:
 .viewer-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; color: var(--text-1); }
 .viewer-empty > * { pointer-events: auto; }
 .viewer-empty strong { font-size: 16px; color: var(--text-0); }
-.viewer-empty span { font-size: 12.5px; color: var(--text-2); max-width: 300px; margin-bottom: 8px; }
+.viewer-empty > span { font-size: 12.5px; color: var(--text-2); max-width: 300px; margin-bottom: 8px; }
 .viewer-empty-ic { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; color: var(--accent); background: linear-gradient(160deg, var(--bg-3), var(--bg-1)); border: 1px solid var(--line); box-shadow: var(--shadow); margin-bottom: 6px; }
 
 /* transport */

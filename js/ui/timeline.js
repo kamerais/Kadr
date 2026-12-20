@@ -88,6 +88,7 @@ export function initTimeline(root) {
   canvas = h('canvas.tl-canvas', { tabindex: 0, 'aria-label': 'Oś czasu' });
   ctx = canvas.getContext('2d');
   readColors();
+  bus.on('ui:theme', () => { readColors(); schedule(); }); // zmiana motywu – kolory z tokenów CSS
   wrap = h('div.tl-canvas-wrap', canvas);
   headersInner = h('div.tl-headers-inner');
   headersEl = h('div.tl-headers', headersInner);

@@ -20,7 +20,7 @@ Teksty interfejsu po polsku.
   transform.x/y w pikselach projektu względem środka; scale 1 = dopasowanie (contain) do kadru.
   Film z dźwiękiem wstawiany na oś (`addMediaClip`) daje DWA klipy: obraz na ścieżce wideo i dźwięk (ten sam `mediaId`) na ścieżce audio, połączone polem `link` (wspólne id). Obraz ma wtedy `audio.detached = true` – mikser go pomija, dźwięk gra klip audio. Połączone klipy zaznaczają się, przesuwają, przycinają, tną i usuwają razem (Alt = tylko jeden). Menu klipu: „Odłącz obraz od dźwięku” / „Połącz” / „Wyodrębnij dźwięk” (dla starszych klipów, które grają dźwięk z obrazu). Klip wideo bez `audio.detached` (starsze projekty) nadal gra własny dźwięk. Klipy na ścieżkach audio – tylko dźwięk.
   Dekodowanie dźwięku (`decodeMedia`): najpierw mediabunny `AudioBufferSink` (strumieniowo – duże pliki, MOV/MKV, PCM; czasy bezwzględne jak klatki obrazu, wielokanałowy → stereo), zapasowo `decodeAudioData` dla plików < 1,5 GB. Przy błędzie zdarzenie `audio:decode-failed {mediaId}`.
-- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList)`.
+- `js/core/media.js` – `mediaRegistry.get/url/file(mediaId)`, `importFiles(FileList, {meta})` (meta – dodatkowe pola mediów, np. `recorded:true`).
 - `js/ai/director.js` – zarezerwowane miejsce na reżysera AI (format planu w komentarzu).
 
 ## Moduły roju (kto jest właścicielem plików)
@@ -134,6 +134,47 @@ Teksty interfejsu po polsku.
 - `matteFor(clip, frame, srcT, mode)` → `src.matte` → `Compositor.applyMatte` (próg, miękkość, rozszerzenie krawędzi, tło przezroczyste/rozmyte/kolor). Podgląd przy odtwarzaniu nie czeka (najbliższa gotowa maska), eksport liczy maskę dla każdej klatki. Tryb testowy: `?bgMock=1`.
 ### Skróty – `js/ui/shortcuts.js`
 - `ACTIONS` (id, grupa, opis, run), układy `PRESETS` kadr | premiere | davinci, własne zmiany w `localStorage['kadr.keymap.v1'] = {preset, overrides:{actionId:[combo]}}`. Zapis skrótu: `Ctrl+Alt+Shift+Klawisz`, litery/cyfry z `e.code` (niezależne od układu klawiatury). `openKeymapEditor()` (przycisk ⓘ na pasku, Ctrl+Alt+K).
+## Moduły 0.4 – śledzenie, kluczowanie, multikamera, tytuły, kolejka
+### Śledzenie ruchu – `js/track/*`
+- `clip.trackers = [{id, name, color, w, h, samples:[[s, x, y, conf]]}]` – na klipie wideo; `s` = czas ŹRÓDŁA, `x/y` = środek obiektu jako ułamek klatki źródła (y od góry). Przesunięcie/przycięcie/podział klipu nie psuje ścieżki.
+- Podążanie: `clip.follow = {trackerId, ref:{x,y}}` (cały klip, np. tekst) i `effect.follow = {trackerId, ref}` (obszar efektu z `region` albo maska rysowana). `ref` = punkt śledzenia (px projektu względem środka) w chwili podpięcia; przesunięcie = punkt(t) − ref.
+- `js/track/core.js` (czyste funkcje): `trackerPoint(project, id, t)`, `followOffset(project, clip, localT)`, `effectShift(project, clip, fx, localT)`, `sourceToProject / projectToSource`. Kompozytor dodaje `followOffset` w `placement()` i `effectShift` do `u_x/u_y` efektów obszaru; gizmo i nakładki liczą tak samo.
+- `js/track/tracker.js`: `trackObject({mediaId, box, from, to, step, onProgress, signal})` – NCC z przewidywaniem ruchu, podpikselowo, powolna aktualizacja wzorca; klatki z `getExactFrame` (wstecz paczkami po 24). `sampleColor`, `guessKeyColor` (pipeta kluczowania).
+- `js/track/panel.js`: zakładka inspektora `track` („Śledzenie”), nakładka na podglądzie, `followControl(clipId, effect)` w kartach efektów, `pickPoint(hint)`.
+- Szablon `tag-podazajacy` (Etykieta przy obiekcie) rysuje się względem środka kadru – do podpinania pod śledzenie.
+
+### Kluczowanie i maski – `js/fx/registry.js`, `js/fx/keytools.js`
+- `kluczowanie` (`ui:'key'`): parametry `choke` (zawężenie krawędzi, px), `view` (0 wynik / 1 maska). Pipeta i „Wykryj tło” ustawiają kolor i progi zależne od nasycenia klucza.
+- `maska-rysowana` (`ui:'polymask'`): punkty w `effect.points = [[x, y]]` (ułamek kadru klipu, y od góry), wygładzenie Catmull-Rom (`maskOutline`), do 64 punktów w uniformie `u_pts`. Efekt może mieć `def.uniforms(fx, {clip, localT, shift, w, h})` – kompozytor dokleja wynik do uniformów.
+
+### Multikamera – `js/multicam/*`
+- `project.multicam = [{id, name, trackId, start, duration, angles:[{id, n, name, mediaId, offset, from, to}]}]`; ścieżka programu `role:'multicam'`. Ujęcia to zwykłe klipy mediów z `clip.mc = {groupId, angleId}` (`in = offset + (start − group.start)`), więc silnik i eksport działają bez zmian.
+- `audioLag(peaksA, peaksB, sps)` – korelacja obwiedni dźwięku przez FFT; `buildGroup`, `switchAngle(p, groupId, angleId, t, 'cut'|'replace')`, `speakerPlan` (auto-montaż wg głośności kamer), `dissolveGroup`.
+- Panel lewy `multicam` (strony Montaż i Cięcie): siatka kamer (`<video>` z proxy), klawisze 1–9.
+
+### Tytuły i belki – `js/templates/t-titles.js`, `js/templates/inline.js`
+- Kategorie „Belki” i „Tytuły”: wspólne parametry `font` (sans/serif/cond/mono), `size` (%), `side` (lewo/prawo/srodek/gora), `textColor`.
+- Dwuklik w szablon na podglądzie → `openInlineEditor(clipId, rect)`: pola `text`/`textarea` w dymku, zmiany przez `store.live`, jeden wpis cofania.
+
+### Kolejka renderowania – `js/export/queue.js`
+- `enqueue({opts, fileName, label})` robi migawkę projektu (JSON) – można dalej montować albo zmienić projekt. `exportVideo({project})`, `mixer.renderOffline(from, to, project)`, `mixer.hasAudio(from, to, project)` przyjmują migawkę.
+- Zadania po kolei (`startQueue`, `pauseQueue`, `cancelJob`, `retryJob`, `moveJob`), zapis do folderu (File System Access, bez nadpisywania) albo pobranie. Zdarzenia `queue:changed`, `queue:progress`. Przycisk w pasku górnym (`queueButton`), „Do kolejki” w oknie eksportu.
+
+## Moduły 0.4 – udostępnianie
+### Ustawienia aplikacji – `js/settings/*`, `css/themes.css`
+- `prefs.js`: `prefs` (localStorage `kadr.prefs`: theme, custom, lang, encoder, updates, tutorialDone), `setPrefs(patch)` → zdarzenie `prefs:changed {keys, prefs}`.
+- Okno: `bus.emit('ui:app-settings', {section?})` albo Ctrl/Cmd+, (sekcje: look, lang, render, updates, presets, help).
+- Motyw: `<html data-theme="dark|light|custom">`; własny motyw ustawia tokeny CSS w `style` na `<html>`. Po zmianie zdarzenie `ui:theme` – kto rysuje na canvasie kolorami z tokenów, niech je wtedy przeczyta ponownie (oś czasu tak robi).
+  **Nowe kolory w CSS: tylko przez tokeny** (`--bg-*`, `--text-*`, `--line`, `--accent*`). Wpisany na sztywno ciemny kolor zepsuje motyw jasny.
+- Koder: `encoderMode()` w `js/settings/encoder.js` ('auto' | 'gpu' | 'cpu'); `codecSupport()` w eksporcie już go uwzględnia (`mode`, `supported`, `hardware`). `rawCodecSupport()` – surowe możliwości. `detectGpu()` – {vendor: nvidia|amd|intel|apple|software|other, encoder}.
+- Presety do pliku `.kadrpreset`: `js/settings/bundle.js`. Automatycznie trafiają tam localStorage `kadr.*` (bez kluczy z `key|token|secret` w nazwie) i każdy magazyn IndexedDB poza `kv, files, projects, proxies, versions` – nowy magazyn presetów (np. `luts`) jest eksportowany sam. Własny rodzaj: `registerPresetKind({id, label, export: async () => dane, import: async dane => {}, restart?})`.
+- Samouczek: `startTour()` / `showWelcome()` w `tutorial.js`; kroki wskazują `#left-panel, #viewer, #timeline, #inspector, #pagebar, #topbar .k-btn-primary, [data-kadr-settings]`.
+### Języki – `js/i18n/*`
+- Teksty w kodzie piszemy po polsku; tłumacz podmienia je w DOM wg `js/i18n/<kod>.js`. **Nowy tekst w UI → dopisz tłumaczenie do `js/i18n/en.js`** (`npm run i18n` pokazuje brakujące). Szczegóły: `docs/TLUMACZENIA.md`.
+### Powłoka desktopowa – `electron/*`
+- `electron/updater.cjs` – aktualizacje z GitHub Releases (`docs/AKTUALIZACJE.md`); `kadrDesktop.updates.*` w preload.
+- `kadr-desktop.json` w katalogu danych: `gpuDisabled` (tryb zgodności – `app.disableHardwareAcceleration()`), `lang` (menu), `bg`.
+- macOS: menu aplikacji z Edycją (kopiuj/wklej w polach), Cmd+, → Ustawienia; budowanie: `docs/MAC.md`.
 
 ## Cache renderu, układy ekranu, mapa podróży, czcionki, YouTube, wtyczki
 ### Cache renderu – `js/engine/rcache.js`
@@ -168,3 +209,25 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 ### Klucze animacji (0.4)
 - Ścieżki kluczy: `transform.x|y|scale|rotation|opacity`, `audio.gainDb`, `audio.pan`, `speed`. `ease` klucza opisuje dojście DO niego od poprzedniego (`hold` = skok na końcu odcinka). `EASE` eksportowane z `js/core/model.js`.
 - Oś czasu: klucze zaznaczonego klipu na pasku u dołu klipu – przeciąganie przesuwa wszystkie klucze w tym czasie (przyciąganie do głowicy, Shift = bez), prawy klik = menu dojścia / usuwanie (usunięcie ostatniego klucza zostawia wartość stałą).
+
+## Moduły 0.4 (studio)
+### Nakładki podglądu – `js/viewer/overlays.js`, `css/studio.css`
+- Elementy z klasą `.viewer-fit` w `#viewer-stage` są wymiarowane razem z podglądem (`fit()` w `app.js`).
+- Strefy bezpieczne: `setSafeMode('off'|'tv'|<id presetu z polem safe>)` – dla projektu poziomego rysuje ramkę 9:16 ze strefami interfejsu.
+- Przed / po: `toggleCompare(on)`; `render.js → setPreviewCompare(canvas|null, {only})` rysuje tę samą klatkę bez `color`, `effects` i ich klatek kluczowych drugim kompozytorem (tylko podgląd, eksport bez zmian). localStorage `kadr.viewer.v1`.
+### Efekty retro – kategoria `retro` w `EFFECT_CATEGORIES`
+`ziarno`, `aberracja`, `vhs`, `glitch` oraz `tasma-8mm`, `crt`, `rgb-drgania`, `przeciek-swiatla`, `kompresja`; looki `kino-8mm`, `stary-telewizor`, `glitch-art`.
+### Nagrywanie – `js/record/capture.js`, `js/record/panel.js` (zakładka lewego panelu `record`, strony Montaż i Audio)
+- `startCapture({video?, audio?, name, fps})` – zapis MediaStreamTrack przez mediabunny (`MediaStreamVideoTrackSource/AudioTrackSource`) do MP4 (H.264 + AAC/Opus) albo WebM; zapis na bieżąco do OPFS (`nagrania/`). `stop() → File` (`file.recordedDuration`).
+- Lektor: ścieżka audio z `role:'voiceover'` („Lektor”). Media nagrań: `recorded:true`, `take:{group, n, start}`; klip: `take:{group, n}`. Nowe nagranie zaczęte ±0,3 s od klipu z dublem = kolejny dubel tej samej kwestii (poprzedni schodzi z osi, zostaje w bibliotece).
+- Ekran + kamerka: osobne pliki; ekran przez `addMediaClip`, kamerka na ścieżce wideo nad nim (obraz w obrazie, `opt.corner`/`camSize`).
+- Electron: `kadrDesktop.captureSources()/chooseCapture(id)` + `setDisplayMediaRequestHandler` (dźwięk systemu `loopback` na Windows).
+- `pickTrack` pomija ścieżki z `role` (Napisy, Lektor) przy automatycznym wyborze.
+### Biblioteka dźwięków – `js/sounds/*` (zakładka `sounds`, strony Montaż i Audio)
+- Źródła: wbudowane efekty syntetyzowane w Kadr (`sfx.js`, CC0, offline), Wikimedia Commons (bez klucza), Freesound (darmowy klucz użytkownika w `localStorage['kadr.sounds.freesoundKey']`).
+- Dozwolone licencje: CC0, domena publiczna, CC BY (`classifyLicense`); NC/ND/SA są odrzucane – utwory nadają się do filmów z reklamami.
+- Media z biblioteki mają `license {itemId, code, attribution, url, title, author, source, pageUrl}`; `creditsText(media)` składa podziękowania do opisu; po eksporcie dialog pokazuje przypomnienie (`kadr:exported`).
+- Pobieranie: Electron `kadrDesktop.fetchRemote(url)` (proces główny, tylko wikimedia.org / freesound.org), przeglądarka: `fetch` CORS, zapasowo `serve.py` → `/remote?url=` (te same hosty).
+### Miniatura YouTube – `js/thumbnail/maker.js` (OPCJONALNA, domyślnie wyłączona)
+- Włącznik w Ustawieniach projektu → Dodatki (`localStorage['kadr.thumbnail.enabled']`, zdarzenie `thumbnail:toggle`); przycisk „Miniatura” na stronach Montaż i Grafika.
+- `drawThumbnail(ctx, frame, opts)` – 1280×720: klatka z głowicy (`renderAt(t, {exact:true})`), tytuł z obrysem/akcentem, przyciemnienie, ramka; zapis JPG/PNG.

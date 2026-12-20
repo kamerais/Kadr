@@ -226,7 +226,7 @@ const REGION_PARAMS = (d) => [
 function fx(type, label, category, params, body, extra = {}) {
   const uniforms = params.map(p => `uniform float u_${p.key};`).join('\n');
   const frag = HEAD + uniforms + '\n' + LIB + SRC_LIB + (extra.region ? REGION_LIB : '') + body;
-  return { type, label, category, params, frag, ...(extra.animated ? { animated: true } : {}), ...(extra.region ? { region: true } : {}), ...(extra.desc ? { desc: extra.desc } : {}) };
+  return { type, label, category, params, frag, ...(extra.ui ? { ui: extra.ui } : {}), ...(extra.animated ? { animated: true } : {}), ...(extra.region ? { region: true } : {}), ...(extra.desc ? { desc: extra.desc } : {}) };
 }
 
 const EFFECT_LIST = [
@@ -247,7 +247,7 @@ void main() {
   outColor = vec4(clamp(s, 0.0, c.a), c.a);
 }`, { desc: 'Maska wyostrzająca – podbija drobne detale.' }),
 
-  fx('ziarno', 'Ziarno filmowe', 'stylizacja', [
+  fx('ziarno', 'Ziarno filmowe', 'retro', [
     P('amount', 'Siła', 0, 1, 0.01, 0.35), P('size', 'Wielkość', 0.5, 4, 0.05, 1.4, { unit: 'px' }), P('chroma', 'Kolor ziarna', 0, 1, 0.01, 0.15),
   ], `
 void main() {
@@ -277,7 +277,7 @@ void main() {
   outColor = vec4(s.rgb * (1.0 - u_amount * v), s.a);
 }`, { desc: 'Przyciemnienie brzegów kadru o regulowanym kształcie.' }),
 
-  fx('aberracja', 'Aberracja chromatyczna', 'efekt', [P('amount', 'Przesunięcie', 0, 30, 0.1, 6, { unit: 'px' })], `
+  fx('aberracja', 'Aberracja chromatyczna', 'retro', [P('amount', 'Przesunięcie', 0, 30, 0.1, 6, { unit: 'px' })], `
 void main() {
   vec2 d = (v_uv - 0.5) * vec2(aspect(), 1.0);
   vec2 o = d * 2.0 * u_amount * pxs() / u_res;
@@ -374,7 +374,7 @@ void main() {
   outColor = premul(s);
 }`, { desc: 'Spłaszcza kolory do kilku poziomów, jak plakat.' }),
 
-  fx('vhs', 'Kaseta VHS', 'stylizacja', [
+  fx('vhs', 'Kaseta VHS', 'retro', [
     P('amount', 'Siła', 0, 1, 0.01, 0.7), P('noise', 'Szum', 0, 1, 0.01, 0.4), P('speed', 'Tempo', 0, 3, 0.01, 1),
   ], `
 vec3 rgb2yiq(vec3 c) { return vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312))); }
@@ -409,7 +409,7 @@ void main() {
   outColor = vec4(clamp(col, 0.0, 1.0) * a, a);
 }`, { animated: true, desc: 'Drgające linie, rozmyty kolor, szum i pasek śledzenia.' }),
 
-  fx('glitch', 'Glitch cyfrowy', 'stylizacja', [
+  fx('glitch', 'Glitch cyfrowy', 'retro', [
     P('amount', 'Siła', 0, 1, 0.01, 0.6), P('blocks', 'Bloki', 2, 40, 1, 14), P('speed', 'Tempo', 0, 3, 0.01, 1),
   ], `
 void main() {
@@ -503,28 +503,75 @@ void main() {
     ...colorP('key', 'Kolor klucza', [0.1, 0.85, 0.2]),
     P('similarity', 'Podobieństwo', 0, 1, 0.001, 0.4), P('smoothness', 'Wygładzenie', 0.001, 0.5, 0.001, 0.08),
     P('spill', 'Usuwanie przebarwień', 0.001, 1, 0.001, 0.1),
+    P('choke', 'Zawężenie krawędzi', 0, 8, 0.1, 0, { unit: 'px' }),
+    P('view', 'Podgląd', 0, 1, 1, 0, { options: ['Wynik', 'Maska'] }),
   ], `
 vec2 cbcr(vec3 c) { return vec2(dot(c, vec3(-0.1146, -0.3854, 0.5)), dot(c, vec3(0.5, -0.4542, -0.0458))); }
+float kdist(vec2 uv, vec2 key) { return distance(cbcr(unpremul(texture(u_src, uv)).rgb), key); }
+float kmask(float dist) { return pow(clamp((dist - u_similarity) / u_smoothness, 0.0, 1.0), 1.5); }
 void main() {
   vec4 s = unpremul(texture(u_src, v_uv));
   vec2 key = cbcr(vec3(u_keyR, u_keyG, u_keyB));
   vec2 t = 1.0 / u_res;
   float dist = distance(cbcr(s.rgb), key) * 0.6;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv + vec2(t.x, 0.0))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv - vec2(t.x, 0.0))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv + vec2(0.0, t.y))).rgb), key) * 0.1;
-  dist += distance(cbcr(unpremul(texture(u_src, v_uv - vec2(0.0, t.y))).rgb), key) * 0.1;
-  float base = dist - u_similarity;
-  float mask = pow(clamp(base / u_smoothness, 0.0, 1.0), 1.5);
-  float spill = pow(clamp(base / u_spill, 0.0, 1.0), 1.5);
+  dist += kdist(v_uv + vec2(t.x, 0.0), key) * 0.1;
+  dist += kdist(v_uv - vec2(t.x, 0.0), key) * 0.1;
+  dist += kdist(v_uv + vec2(0.0, t.y), key) * 0.1;
+  dist += kdist(v_uv - vec2(0.0, t.y), key) * 0.1;
+  float mask = kmask(dist);
+  // zawężenie: najmniejsza maska w otoczeniu (zjada zielony rąbek wokół włosów i ramion)
+  if (u_choke > 0.01) {
+    vec2 r = vec2(u_choke * pxs()) * t;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      mask = min(mask, kmask(kdist(v_uv + vec2(cos(a), sin(a)) * r, key)));
+    }
+  }
+  float spill = pow(clamp((dist - u_similarity) / u_spill, 0.0, 1.0), 1.5);
   float y = dot(s.rgb, LUMA);
   s.rgb = mix(vec3(y), s.rgb, spill);
+  if (u_view > 0.5) { outColor = vec4(vec3(mask * s.a), 1.0); return; }
   s.a *= mask;
   outColor = premul(s);
-}`, { desc: 'Usuwa tło w wybranym kolorze (zielone/niebieskie tło).' }),
+}`, { ui: 'key', desc: 'Usuwa tło w wybranym kolorze (zielone/niebieskie tło). Pipeta pobiera kolor z kadru.' }),
 
   fx('maska', 'Maska kształtu', 'efekt', REGION_PARAMS({ w: 0.5, h: 0.7, feather: 0.05 }), `
 void main() { outColor = texture(u_src, v_uv) * regionMask(v_uv); }`, { region: true, desc: 'Zostawia tylko prostokąt/elipsę z miękką krawędzią (lub odwrotnie).' }),
+
+  fx('maska-rysowana', 'Maska rysowana', 'efekt', [
+    P('feather', 'Wtapianie', 0, 0.2, 0.001, 0.02),
+    P('expand', 'Rozszerzenie', -0.1, 0.1, 0.001, 0, { unit: '' }),
+    P('smooth', 'Krawędź', 0, 1, 1, 1, { options: ['Proste odcinki', 'Gładka'] }),
+    P('invert', 'Odwróć', 0, 1, 1, 0, { options: ['Nie', 'Tak'] }),
+  ], `
+uniform vec2 u_pts[64];
+uniform float u_n;
+float sdPoly(vec2 p) {
+  int n = int(u_n);
+  float d = 1e9, sg = 1.0;
+  vec2 vj = u_pts[n - 1];
+  for (int i = 0; i < 64; i++) {
+    if (i >= n) break;
+    vec2 vi = u_pts[i];
+    vec2 e = vj - vi, w = p - vi;
+    vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-9), 0.0, 1.0);
+    d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= vi.y, p.y < vj.y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) sg = -sg;
+    vj = vi;
+  }
+  return sg * sqrt(d);
+}
+void main() {
+  vec4 s = texture(u_src, v_uv);
+  if (u_n < 2.5) { outColor = s; return; }
+  vec2 p = vec2(v_uv.x * aspect(), 1.0 - v_uv.y);
+  float d = sdPoly(p) - u_expand;
+  float f = max(u_feather, 0.0008);
+  float m = 1.0 - smoothstep(-f, f, d);
+  if (u_invert > 0.5) m = 1.0 - m;
+  outColor = s * m;
+}`, { ui: 'polymask', desc: 'Dowolny kształt narysowany punktami na podglądzie – wycina osobę, okno, przedmiot. Może jechać za śledzonym obiektem.' }),
 
   fx('rozmycie-obszaru', 'Rozmycie obszaru', 'efekt', [
     ...REGION_PARAMS({ w: 0.22, h: 0.45, feather: 0.04 }),
@@ -545,6 +592,118 @@ void main() {
   outColor = mix(s, b, m);
 }`, { region: true, desc: 'Rozmywa lub pikselizuje tylko wybrany obszar – np. twarz, osobę, tablicę rejestracyjną.' }),
 
+  // ── Retro (0.4): taśma 8 mm, monitor CRT, drgające RGB, przeciek światła, artefakty kompresji ──
+  fx('tasma-8mm', 'Taśma filmowa 8 mm', 'retro', [
+    P('amount', 'Siła', 0, 1, 0.01, 0.75), P('dust', 'Kurz', 0, 1, 0.01, 0.5), P('scratches', 'Rysy', 0, 1, 0.01, 0.5), P('weave', 'Drganie klatki', 0, 1, 0.01, 0.5),
+  ], `
+void main() {
+  float fr = floor(u_time * 18.0);
+  vec2 wv = vec2(vnoise(vec2(fr * 0.37, 1.3)) - 0.5, vnoise(vec2(fr * 0.29, 7.1)) - 0.5) * 0.008 * u_weave;
+  vec4 c = unpremul(texOrClear(v_uv + wv));
+  vec3 col = c.rgb;
+  float y = dot(col, LUMA);
+  col = mix(col, vec3(y), 0.25 * u_amount);
+  col = mix(col, col * vec3(1.02, 0.94, 0.8) * 0.88 + vec3(0.09, 0.07, 0.04), u_amount);
+  col *= 1.0 + (hash12(vec2(fr, 3.7)) - 0.5) * 0.14 * u_amount;
+  vec2 p = gl_FragCoord.xy / (7.0 * pxs());
+  vec2 cell = floor(p), f = fract(p) - 0.5;
+  float d = hash12(cell + fr * 17.31);
+  float speck = step(1.0 - 0.004 * u_dust, d) * (1.0 - smoothstep(0.12, 0.42, length(f)));
+  float lite = step(1.0 - 0.0015 * u_dust, hash12(cell * 1.7 + fr * 5.9)) * (1.0 - smoothstep(0.05, 0.3, length(f)));
+  col = mix(col, vec3(0.04), speck * 0.85);
+  col = mix(col, vec3(0.95, 0.93, 0.88), lite * 0.7);
+  float sx = hash12(vec2(fr, 9.1)) * 0.9 + 0.05 + sin(u_time * 3.0) * 0.004;
+  float on = step(0.45, hash12(vec2(fr, 2.2)));
+  float dist = abs(v_uv.x - sx) * u_res.x / max(pxs(), 0.5);
+  float scr = on * (1.0 - smoothstep(0.4, 1.5, dist)) * (0.6 + 0.4 * vnoise(vec2(v_uv.y * 40.0, fr)));
+  col = mix(col, vec3(0.9, 0.88, 0.82), scr * 0.6 * u_scratches);
+  vec2 q = (v_uv - 0.5) * 2.0;
+  float vig = 1.0 - smoothstep(0.6, 1.4, length(q));
+  col *= mix(1.0, vig, 0.75 * u_amount);
+  outColor = vec4(clamp(col, 0.0, 1.0) * c.a, c.a);
+}`, { animated: true, desc: 'Domowy film z kamery 8 mm: wyblakłe kolory, migotanie, kurz, rysy i drgająca klatka.' }),
+
+  fx('crt', 'Monitor CRT', 'retro', [
+    P('curve', 'Wypukłość ekranu', 0, 1, 0.01, 0.5), P('scan', 'Linie', 0, 1, 0.01, 0.6), P('mask', 'Maska RGB', 0, 1, 0.01, 0.5), P('glow', 'Poświata', 0, 1, 0.01, 0.4),
+  ], `
+void main() {
+  vec2 q = v_uv * 2.0 - 1.0;
+  q *= 1.0 + u_curve * 0.16 * vec2(q.y * q.y, q.x * q.x);
+  vec2 uv = q * 0.5 + 0.5;
+  float a0 = texture(u_src, v_uv).a;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0, 0.0, 0.0, a0); return; }
+  float px = 1.4 * pxs() / u_res.x;
+  vec4 c = texture(u_src, uv);
+  vec3 col = unpremul(c).rgb;
+  col.r = unpremul(texture(u_src, uv + vec2(px, 0.0))).r;
+  col.b = unpremul(texture(u_src, uv - vec2(px, 0.0))).b;
+  if (u_glow > 0.001) col += unpremul(blurDisk(uv, 7.0 * pxs())).rgb * 0.3 * u_glow;
+  float lineH = max(3.0 * pxs(), 1.5);
+  float s = 0.5 + 0.5 * cos(uv.y * u_res.y / lineH * 2.0 * PI);
+  col *= 1.0 - u_scan * 0.42 * s;
+  float m = mod(floor(gl_FragCoord.x / max(pxs(), 1.0)), 3.0);
+  vec3 mask = vec3(m < 0.5 ? 1.0 : 0.72, (m >= 0.5 && m < 1.5) ? 1.0 : 0.72, m >= 1.5 ? 1.0 : 0.72);
+  col *= mix(vec3(1.0), mask, u_mask);
+  col *= 1.0 + 0.22 * u_scan + 0.15 * u_mask;
+  vec2 e = smoothstep(vec2(0.0), vec2(0.025), uv) * smoothstep(vec2(0.0), vec2(0.025), 1.0 - uv);
+  col *= e.x * e.y;
+  col *= 1.0 + (hash12(vec2(floor(u_time * 30.0), 1.0)) - 0.5) * 0.035;
+  float a = max(c.a, a0);
+  outColor = vec4(clamp(col, 0.0, 1.0) * a, a);
+}`, { animated: true, desc: 'Stary telewizor lub monitor: wypukły ekran, linie skanowania, maska RGB i poświata.' }),
+
+  fx('rgb-drgania', 'Drgające RGB', 'retro', [
+    P('amount', 'Przesunięcie', 0, 40, 0.1, 8, { unit: 'px' }), P('jitter', 'Drgania', 0, 1, 0.01, 0.5), P('radial', 'Od środka', 0, 1, 0.01, 0.3), P('speed', 'Tempo', 0, 3, 0.01, 1),
+  ], `
+void main() {
+  float fr = floor(u_time * 24.0 * u_speed);
+  vec2 jit = (vec2(hash12(vec2(fr, 1.0)), hash12(vec2(fr, 2.0))) - 0.5) * 2.0 * u_jitter;
+  vec2 dir = mix(vec2(1.0, 0.0), (v_uv - 0.5) * 2.0 * vec2(aspect(), 1.0), u_radial);
+  vec2 off = (dir + jit) * u_amount * pxs() / u_res;
+  vec4 R = texture(u_src, v_uv + off), G = texture(u_src, v_uv), B = texture(u_src, v_uv - off);
+  float a = max(G.a, max(R.a, B.a));
+  outColor = vec4(min(vec3(R.r, G.g, B.b), vec3(a)), a);
+}`, { animated: true, desc: 'Rozjeżdżające się kanały kolorów, które drgają w rytm klatek – mocniejsza wersja aberracji.' }),
+
+  fx('przeciek-swiatla', 'Przeciek światła', 'retro', [
+    P('amount', 'Siła', 0, 1, 0.01, 0.6), P('speed', 'Tempo', 0, 3, 0.01, 1), P('hue', 'Barwa', 0, 360, 1, 22, { unit: '°' }),
+  ], `
+void main() {
+  vec4 c = texture(u_src, v_uv);
+  float t = u_time * u_speed * 0.25;
+  vec2 p = vec2(v_uv.x * aspect(), v_uv.y);
+  float n = vnoise(p * 1.3 + vec2(t, t * 0.6)) * 0.6 + vnoise(p * 2.7 - vec2(t * 1.3, 0.2)) * 0.4;
+  float side = smoothstep(0.6, 0.0, v_uv.x + (n - 0.5) * 0.6);
+  float side2 = smoothstep(0.45, 1.05, v_uv.x - (n - 0.5) * 0.5);
+  float k = (side * (0.65 + 0.35 * sin(t * 2.1)) + side2 * (0.5 + 0.5 * sin(t * 1.3 + 2.0))) * n * u_amount * 1.7;
+  vec3 leak = hsv2rgb(vec3(fract(u_hue / 360.0 + (n - 0.5) * 0.12), 0.78, 1.0));
+  vec3 col = unpremul(c).rgb;
+  col = 1.0 - (1.0 - col) * (1.0 - clamp(leak * k, 0.0, 1.0));
+  outColor = premul(vec4(clamp(col, 0.0, 1.0), c.a));
+}`, { animated: true, desc: 'Ciepłe, płynące smugi światła z boku kadru – jak prześwietlona klisza.' }),
+
+  fx('kompresja', 'Artefakty kompresji', 'retro', [
+    P('amount', 'Siła', 0, 1, 0.01, 0.6), P('block', 'Blok', 4, 48, 1, 16, { unit: 'px' }), P('corrupt', 'Uszkodzone bloki', 0, 1, 0.01, 0.3),
+  ], `
+void main() {
+  float bs = max(u_block * pxs(), 2.0);
+  vec2 cell = floor(gl_FragCoord.xy / bs);
+  vec4 avg = texture(u_src, (cell + 0.5) * bs / u_res);
+  vec4 s = texture(u_src, v_uv);
+  vec3 av = unpremul(avg).rgb, c = unpremul(s).rgb;
+  float y = dot(c, LUMA);
+  float q = mix(24.0, 5.0, u_amount);
+  y = floor(y * q + 0.5) / q;
+  vec3 blocky = vec3(y) + (av - dot(av, LUMA));
+  float t = floor(u_time * 8.0);
+  float bad = step(1.0 - 0.12 * u_corrupt, hash12(cell + t * 3.7));
+  vec2 smearUv = vec2(v_uv.x, (cell.y + 0.5) * bs / u_res.y);
+  vec3 smear = unpremul(texture(u_src, smearUv + vec2(0.0, (hash12(cell + t) - 0.5) * 0.05))).rgb;
+  vec3 col = mix(c, blocky, u_amount);
+  col = mix(col, smear, bad);
+  outColor = premul(vec4(clamp(col, 0.0, 1.0), s.a));
+}`, { animated: true, desc: 'Obraz jak z bardzo mocno skompresowanego pliku: bloki, schodki kolorów i rozmazane fragmenty.' }),
+
   fx('lustro', 'Lustro', 'efekt', [P('mode', 'Tryb', 0, 3, 1, 0, { options: ['Poziomo', 'Pionowo', 'Symetria L', 'Symetria P'] })], `
 void main() {
   vec2 uv = v_uv;
@@ -557,7 +716,7 @@ void main() {
 ];
 
 export const EFFECTS = Object.fromEntries(EFFECT_LIST.map(e => [e.type, e]));
-export const EFFECT_CATEGORIES = { filtr: 'Filtry', efekt: 'Efekty', stylizacja: 'Stylizacje' };
+export const EFFECT_CATEGORIES = { filtr: 'Filtry', efekt: 'Efekty', stylizacja: 'Stylizacje', retro: 'Retro' };
 
 /** Domyślne parametry efektu (do clip.effects[].params). */
 export function defaultEffectParams(type) {
@@ -810,6 +969,12 @@ export const LOOKS = [
     effects: [{ type: 'ziarno', params: { amount: 0.18, size: 1.2, chroma: 0.05 } }] },
   { id: 'retro-vhs', label: 'Retro VHS', color: { saturation: 0.15, contrast: -0.1, temperature: 0.1 },
     effects: [{ type: 'vhs', params: { amount: 0.6, noise: 0.35, speed: 1 } }] },
+  { id: 'kino-8mm', label: 'Kino domowe 8 mm', color: { temperature: 0.25, contrast: 0.1, saturation: -0.2, lift: [0.06, 0.04, 0.0] },
+    effects: [{ type: 'tasma-8mm', params: { amount: 0.75, dust: 0.5, scratches: 0.5, weave: 0.5 } }, { type: 'ziarno', params: { amount: 0.3, size: 1.8, chroma: 0.15 } }] },
+  { id: 'stary-telewizor', label: 'Stary telewizor', color: { saturation: 0.1, contrast: 0.12 },
+    effects: [{ type: 'crt', params: { curve: 0.5, scan: 0.6, mask: 0.5, glow: 0.4 } }] },
+  { id: 'glitch-art', label: 'Glitch art', color: { contrast: 0.2, saturation: 0.2 },
+    effects: [{ type: 'glitch', params: { amount: 0.5, blocks: 14, speed: 1 } }, { type: 'rgb-drgania', params: { amount: 6, jitter: 0.6, radial: 0.2, speed: 1 } }] },
   { id: 'neon', label: 'Neon cyber', color: { temperature: -0.35, tint: 0.35, contrast: 0.3, saturation: 0.15, lift: [0.02, -0.03, 0.08] },
     effects: [{ type: 'aberracja', params: { amount: 3 } }, { type: 'poswiata', params: { threshold: 0.5, intensity: 1.0, radius: 28, warmth: -0.5 } }] },
 ];

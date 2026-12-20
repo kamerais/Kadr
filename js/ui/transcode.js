@@ -19,7 +19,7 @@ let busy = false;
 const checked = new Set();
 
 export function initTranscodeCheck() {
-  bus.on('media:added', ({ media }) => { if (media?.kind === 'video' && !checked.has(media.id)) { checked.add(media.id); queue.push(media.id); pump(); } });
+  bus.on('media:added', ({ media }) => { if (media?.kind === 'video' && !media.recorded && !checked.has(media.id)) { checked.add(media.id); queue.push(media.id); pump(); } });
 }
 
 async function pump() {

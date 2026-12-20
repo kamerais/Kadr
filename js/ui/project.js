@@ -7,7 +7,8 @@ import { snapshotFor } from './snapshot.js';
 import { mediaRegistry } from '../core/media.js';
 import { h, tryImport, debounce } from './util.js';
 import { icon } from './icons.js';
-import { modal, textInput, select, segmented, button, iconButton, toast } from './widgets.js';
+import { modal, textInput, select, segmented, button, iconButton, toast, toggle } from './widgets.js';
+import { thumbnailEnabled, setThumbnailEnabled } from '../thumbnail/maker.js';
 import { forgetThumbs } from './thumbs.js';
 import { idb } from '../core/db.js';
 
@@ -161,7 +162,11 @@ export async function openProjectSettings() {
     h('div.k-field.insp-block',
       h('label.k-label', 'Kanały inspiracji (dla przyszłego AI)'),
       h('p.k-help', 'Linki do kanałów, których styl montażu ma brać pod uwagę przyszły reżyser AI. Zapisywane w projekcie.'),
-      listEl, h('div.k-row', urlIn, button('Dodaj', add, { icon: 'plus', small: true }))));
+      listEl, h('div.k-row', urlIn, button('Dodaj', add, { icon: 'plus', small: true }))),
+    h('div.k-field',
+      h('label.k-label', 'Dodatki (opcjonalne)'),
+      toggle({ label: 'Generator miniatur YouTube (przycisk „Miniatura” na stronach Montaż i Grafika)', value: thumbnailEnabled(), onChange: v => setThumbnailEnabled(v) }),
+      h('p.k-help', 'Ustawienie całej aplikacji, domyślnie wyłączone. Zmienia się od razu.')));
   modal({ title: 'Ustawienia projektu', body, width: 540, actions: [
     { label: 'Anuluj', variant: 'ghost' },
     { label: 'Zapisz', variant: 'primary', icon: 'check', onClick: () => {

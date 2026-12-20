@@ -6,6 +6,7 @@ import { bus } from '../core/bus.js';
 import { valueAt, activeVideoClips } from '../core/model.js';
 import { h, rafBatch, tryImport } from './util.js';
 import { addTemplateClip, addMediaClip } from './edit.js';
+import { followOffset } from '../track/core.js';
 
 let stage, canvas, overlay, box, guideV, guideH, label, ghost;
 let TPL = null;
@@ -76,7 +77,8 @@ function geom(c) {
   const r = croppedRect(c);
   const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
   const cos = Math.cos(rot), sin = Math.sin(rot);
-  const T = { x: tf(c, 'x'), y: tf(c, 'y') };
+  const fo = followOffset(p, c, localT(c)); // klip jadący za śledzonym obiektem
+  const T = { x: tf(c, 'x') + fo.x, y: tf(c, 'y') + fo.y };
   const map = (qx, qy) => ({ x: cos * f * qx - sin * f * qy + T.x, y: sin * f * qx + cos * f * qy + T.y });
   return { s, rot, f, r, c: { x: cx, y: cy }, T, map, P: map(cx, cy), w: (r.x1 - r.x0) * f, hgt: (r.y1 - r.y0) * f, sw, sh };
 }
@@ -163,7 +165,7 @@ function toProject(e) {
 
 function startGesture(e, mode, c) {
   e.preventDefault(); e.stopPropagation();
-  const id = c.id, g0 = geom(c), p0 = toProject(e);
+  const id = c.id, g0 = geom(c), p0 = toProject(e), fo = followOffset(store.project, c, localT(c));
   const d0 = Math.hypot(p0.x - g0.P.x, p0.y - g0.P.y) || 1;
   const a0 = Math.atan2(p0.y - g0.P.y, p0.x - g0.P.x);
   store.beginGesture();
@@ -181,14 +183,14 @@ function startGesture(e, mode, c) {
         if (Math.abs(pcy) < snap) { ny -= pcy; sh = true; }
       }
       guideV.hidden = !sv; guideH.hidden = !sh;
-      store.live(() => setProps(clip, { x: round(nx), y: round(ny) }));
+      store.live(() => setProps(clip, { x: round(nx - fo.x), y: round(ny - fo.y) }));
     } else if (mode === 'scale') {
       const d = Math.hypot(p.x - g0.P.x, p.y - g0.P.y);
       let s = Math.max(0.02, Math.min(20, g0.s * d / d0));
       if (ev.shiftKey) s = Math.round(s * 20) / 20;
       const f = g0.f * s / g0.s, cos = Math.cos(g0.rot), sin = Math.sin(g0.rot);
       const T = { x: g0.P.x - (cos * f * g0.c.x - sin * f * g0.c.y), y: g0.P.y - (sin * f * g0.c.x + cos * f * g0.c.y) };
-      store.live(() => setProps(clip, { scale: +s.toFixed(4), x: round(T.x), y: round(T.y) }));
+      store.live(() => setProps(clip, { scale: +s.toFixed(4), x: round(T.x - fo.x), y: round(T.y - fo.y) }));
     } else if (mode === 'rotate') {
       let rot = g0.rot + Math.atan2(p.y - g0.P.y, p.x - g0.P.x) - a0;
       let deg = rot * 180 / Math.PI;
@@ -197,7 +199,7 @@ function startGesture(e, mode, c) {
       rot = deg * Math.PI / 180;
       const cos = Math.cos(rot), sin = Math.sin(rot), f = g0.f;
       const T = { x: g0.P.x - (cos * f * g0.c.x - sin * f * g0.c.y), y: g0.P.y - (sin * f * g0.c.x + cos * f * g0.c.y) };
-      store.live(() => setProps(clip, { rotation: +deg.toFixed(2), x: round(T.x), y: round(T.y) }));
+      store.live(() => setProps(clip, { rotation: +deg.toFixed(2), x: round(T.x - fo.x), y: round(T.y - fo.y) }));
     }
   };
   const up = () => {
@@ -287,7 +289,13 @@ export function initGizmo() {
   guideH = h('div.gz-guide.h', { hidden: true });
   overlay = h('div.gz-overlay', { title: '' }, guideV, guideH, box);
   overlay.addEventListener('pointerdown', onOverlayDown);
-  overlay.addEventListener('dblclick', e => { const c = selectedVisible(); if (c?.type === 'template') bus.emit('ui:inspector-tab', { tab: 'template' }); e.preventDefault(); });
+  overlay.addEventListener('dblclick', async e => {
+    e.preventDefault();
+    const c = selectedVisible(); if (c?.type !== 'template') return;
+    // dwuklik w tytuł/belkę: edycja tekstu w dymku przy grafice (reszta ustawień – zakładka Szablon)
+    const m = await tryImport('../templates/inline.js');
+    if (!m?.openInlineEditor(c.id, box.getBoundingClientRect())) bus.emit('ui:inspector-tab', { tab: 'template' });
+  });
   stage.insertBefore(overlay, stage.querySelector('.viewer-empty'));
   for (const t of [stage, overlay]) {
     t.addEventListener('dragover', onDragOver);

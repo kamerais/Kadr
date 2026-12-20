@@ -1,6 +1,6 @@
 // Składanie klatki projektu w czasie t: zbiera źródła aktywnych klipów (podgląd lub dokładne) i woła kompozytor.
 import { store } from '../core/store.js';
-import { activeVideoClips, clipEnd, sourceTimeAt, speedAt } from '../core/model.js';
+import { activeVideoClips, clipEnd, sourceTimeAt, speedAt, DEFAULT_COLOR } from '../core/model.js';
 import { compoundOf, subProject, MAX_NEST_DEPTH } from '../core/compound.js';
 import { matteFor } from '../bg/engine.js';
 import { Compositor, loadRegistries, templates, warnOnce } from './compositor.js';
@@ -283,7 +283,30 @@ export async function renderPreview(t, { playing = false, project = store.projec
   }
   const r = await renderWith(previewComp, project, t, playing ? 'play' : 'seek');
   if (token !== previewToken) { for (const c of r.g.closers) c.close(); return false; }
+  if (compare) { try { compare.comp.render(project, beforeLayers(r.g.layers)); } catch (e) { warnOnce('compare', 'podgląd przed/po', e); } }
   r.draw();
   emitDrawn(playing);
   return true;
+}
+
+// ───────── podgląd „przed / po” ─────────
+// Drugi kompozytor rysuje tę samą klatkę bez korekcji koloru i efektów (na tych samych źródłach),
+// a interfejs (js/viewer/overlays.js) pokazuje go nad podglądem z przesuwanym podziałem.
+let compare = null; // {comp, only:Set<clipId>|null}
+/** Włącza (canvas) lub wyłącza (null) podgląd „przed”. only – ograniczenie do wybranych klipów (null = wszystkie). */
+export function setPreviewCompare(canvas, { only = null } = {}) {
+  compare = canvas ? { comp: compFor(canvas), only: only?.length ? new Set(only) : null } : null;
+}
+const FX_PATH = /^(color|effects)\./;
+function neutralClip(clip) {
+  if (!clip || (compare.only && !compare.only.has(clip.id))) return clip;
+  const kf = {};
+  for (const [k, v] of Object.entries(clip.keyframes || {})) if (!FX_PATH.test(k)) kf[k] = v;
+  return { ...clip, color: DEFAULT_COLOR(), effects: [], keyframes: kf };
+}
+function beforeLayers(layers) {
+  return layers.map(L => ({
+    ...L, clip: neutralClip(L.clip),
+    transition: L.transition && { ...L.transition, from: L.transition.from && { ...L.transition.from, clip: neutralClip(L.transition.from.clip) } },
+  }));
 }
