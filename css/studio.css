@@ -83,3 +83,36 @@
 .rc-src:hover { border-color: var(--accent); }
 .rc-src img, .rc-src-ph { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #000; border-radius: 4px; display: grid; place-items: center; color: var(--text-2); }
 .rc-src span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ───────── biblioteka dźwięków ───────── */
+.sd-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sd-panel .panel-scroll { flex: 1; min-height: 0; }
+.sd-head { flex: none; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+.sd-searchbox { display: flex; flex-direction: column; gap: 7px; }
+.sd-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.sd-quick .mo-bin { height: 21px; font-size: 11px; }
+.sd-list { display: flex; flex-direction: column; padding: 6px; gap: 2px; }
+.sd-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; }
+.sd-row:hover { background: var(--bg-2); }
+.sd-play { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg-3); color: var(--text-0); display: grid; place-items: center; cursor: pointer; }
+.sd-play.on { background: var(--accent-2); color: #08110f; }
+.sd-play.busy { animation: rc-blink .8s infinite; }
+.sd-main { flex: 1; min-width: 0; }
+.sd-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-sub { font-size: 10.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-lic { flex: none; font: 600 9.5px var(--mono); padding: 1px 5px; border-radius: 4px; }
+.sd-lic.free { color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 14%, transparent); }
+.sd-lic.by { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.sd-link { color: var(--text-2); display: flex; }
+.sd-link:hover { color: var(--text-0); }
+.sd-add { flex: none; width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-1); display: grid; place-items: center; cursor: pointer; }
+.sd-add:hover { color: var(--text-0); border-color: #4a5160; }
+.sd-add.primary { background: color-mix(in srgb, var(--accent) 20%, var(--bg-2)); color: var(--text-0); }
+.sd-msg { padding: 14px 8px; font-size: 12px; color: var(--text-2); text-align: center; }
+.sd-msg.err { color: var(--danger); }
+.sd-key { padding: 10px 6px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--text-1); }
+.sd-key a { color: var(--accent); }
+.sd-foot { flex: none; border-top: 1px solid var(--line); padding: 6px 10px; }
+.sd-credits { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-1); }
+.sd-credits span { flex: 1; }
+.sd-credits-text { width: 100%; font: 11.5px var(--mono); margin-top: 8px; }

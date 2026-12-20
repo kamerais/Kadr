@@ -41,7 +41,7 @@ async function probeAudioTrack(file) {
 }
 
 /** Import plików do biblioteki. meta – dodatkowe pola mediów (np. {recorded:true} dla nagrań z Kadr). */
-export async function importFiles(fileList, { meta = null } = {}) {
+export async function importFiles(fileList, { meta: extra = null } = {}) {
   const added = [];
   for (const file of fileList) {
     const kind = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : file.type.startsWith('image') ? 'image' : null;
@@ -51,7 +51,7 @@ export async function importFiles(fileList, { meta = null } = {}) {
     const meta = await probe(url, kind);
     const media = { id, name: file.name, kind, size: file.size, ...meta, hasAudio: kind !== 'image' };
     if (kind === 'video') { const a = await probeAudioTrack(file); if (a.hasAudio === false) media.hasAudio = false; if (a.audioCodec) media.audioCodec = a.audioCodec; }
-    if (meta) Object.assign(media, meta);
+    if (extra) Object.assign(media, extra);
     store.update(p => p.media.push(media), 'import');
     bus.emit('media:added', { media }); added.push(media);
   }

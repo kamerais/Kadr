@@ -102,18 +102,18 @@ function setupDisplayMedia() {
   });
 }
 
-// Pobieranie plików z bibliotek dźwięków (Openverse / Wikimedia / Freesound / Jamendo) bez ograniczeń CORS strony.
-const FETCH_HOSTS = /(^|\.)(openverse\.org|wikimedia\.org|freesound\.org|jamendo\.com|ccmixter\.org)$/i;
-ipcMain.handle('kadr:fetch-audio', async (e, url) => {
+// Biblioteka dźwięków (Wikimedia Commons, Freesound): zapytania i pobieranie plików z procesu głównego – bez ograniczeń CORS strony.
+// Tylko HTTPS i tylko te serwisy (także po przekierowaniu).
+const REMOTE_HOSTS = /(^|\.)(wikimedia\.org|freesound\.org)$/i;
+ipcMain.handle('kadr:fetch-remote', async (e, url) => {
   const u = new URL(url);
-  if (u.protocol !== 'https:' || !FETCH_HOSTS.test(u.hostname)) throw new Error('Niedozwolony adres: ' + u.hostname);
-  const res = await net.fetch(url, { redirect: 'follow' });
+  if (u.protocol !== 'https:' || !REMOTE_HOSTS.test(u.hostname)) throw new Error('Niedozwolony adres: ' + u.hostname);
+  const res = await net.fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Kadr/' + app.getVersion() + ' (edytor wideo)' } });
+  if (!REMOTE_HOSTS.test(new URL(res.url || url).hostname)) throw new Error('Niedozwolone przekierowanie');
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const final = new URL(res.url || url);
-  if (!FETCH_HOSTS.test(final.hostname) && !/(^|\.)(amazonaws\.com|cloudfront\.net|jamendo\.com)$/i.test(final.hostname)) throw new Error('Niedozwolone przekierowanie: ' + final.hostname);
   const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > 200 * 1024 * 1024) throw new Error('Plik jest za duży');
-  return { data: buf, type: res.headers.get('content-type') || 'audio/mpeg' };
+  if (buf.length > 300 * 1024 * 1024) throw new Error('Plik jest za duży');
+  return { data: buf, type: res.headers.get('content-type') || '' };
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();

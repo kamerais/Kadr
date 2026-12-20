@@ -6,5 +6,5 @@ contextBridge.exposeInMainWorld('kadrDesktop', {
   gpuInfo: () => ipcRenderer.invoke('kadr:gpu-info'),
   captureSources: () => ipcRenderer.invoke('kadr:capture-sources'),
   chooseCapture: id => ipcRenderer.invoke('kadr:capture-choose', id),
-  fetchAudio: url => ipcRenderer.invoke('kadr:fetch-audio', url),
+  fetchRemote: url => ipcRenderer.invoke('kadr:fetch-remote', url),
 });

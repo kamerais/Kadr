@@ -57,7 +57,8 @@ export async function initUI({ caps = {} } = {}) {
   initFileDrop();
   initSnapshot();
   initHome();
-  tryImport('../subs/panel.js').then(m => m?.initSubtitles?.()); // napisy: domyślnie wyłączone, tylko porządkowanie danych
+  tryImport('../subs/panel.js').then(m => m?.initSubtitles?.());
+  tryImport('../sounds/panel.js').then(m => m?.initSoundCredits?.()); // przypomnienie o podziękowaniach po eksporcie // napisy: domyślnie wyłączone, tylko porządkowanie danych
   addEventListener('keydown', e => {
     // Shift+1…6 – przełączanie stron (jak klawisze stron w dużych montażówkach)
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || document.querySelector('#modal-root .k-backdrop, .home:not([hidden])')) return;
@@ -183,6 +184,7 @@ const LEFT_TABS = {
   markers: { label: 'Znaczniki', icon: 'marker', mount: pane => mountExternal(pane, './markers.js', 'renderMarkersPanel') },
   subs: { label: 'Napisy', icon: 'captions', mount: pane => mountExternal(pane, '../subs/panel.js', 'renderSubtitlesPanel') },
   record: { label: 'Nagraj', icon: 'record', mount: pane => mountExternal(pane, '../record/panel.js', 'renderRecordPanel') },
+  sounds: { label: 'Dźwięki', icon: 'music', mount: pane => mountExternal(pane, '../sounds/panel.js', 'renderSoundsPanel') },
 };
 function buildLeftPanel(el) {
   const ids = curPage().left;

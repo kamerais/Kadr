@@ -161,3 +161,8 @@ Materiały testowe: `/root/kadr-test/a.mp4`, `b.mp4` (1280x720, 30 fps, H.264+AA
 - Ekran + kamerka: osobne pliki; ekran przez `addMediaClip`, kamerka na ścieżce wideo nad nim (obraz w obrazie, `opt.corner`/`camSize`).
 - Electron: `kadrDesktop.captureSources()/chooseCapture(id)` + `setDisplayMediaRequestHandler` (dźwięk systemu `loopback` na Windows).
 - `pickTrack` pomija ścieżki z `role` (Napisy, Lektor) przy automatycznym wyborze.
+### Biblioteka dźwięków – `js/sounds/*` (zakładka `sounds`, strony Montaż i Audio)
+- Źródła: wbudowane efekty syntetyzowane w Kadr (`sfx.js`, CC0, offline), Wikimedia Commons (bez klucza), Freesound (darmowy klucz użytkownika w `localStorage['kadr.sounds.freesoundKey']`).
+- Dozwolone licencje: CC0, domena publiczna, CC BY (`classifyLicense`); NC/ND/SA są odrzucane – utwory nadają się do filmów z reklamami.
+- Media z biblioteki mają `license {itemId, code, attribution, url, title, author, source, pageUrl}`; `creditsText(media)` składa podziękowania do opisu; po eksporcie dialog pokazuje przypomnienie (`kadr:exported`).
+- Pobieranie: Electron `kadrDesktop.fetchRemote(url)` (proces główny, tylko wikimedia.org / freesound.org), przeglądarka: `fetch` CORS, zapasowo `serve.py` → `/remote?url=` (te same hosty).
